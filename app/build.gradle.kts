@@ -1,0 +1,29 @@
+plugins { id("com.android.application"); id("org.jetbrains.kotlin.plugin.compose") }
+// Ambil font Fredoka (lisensi OFL) sekali saja dari repo Google Fonts
+val font = file("src/main/res/font/fredoka.ttf")
+if (!font.exists()) {
+    font.parentFile.mkdirs()
+    val temp = File.createTempFile("fredoka", ".ttf")
+    uri("https://raw.githubusercontent.com/google/fonts/main/ofl/fredoka/Fredoka%5Bwdth%2Cwght%5D.ttf")
+        .toURL().openStream().use { i -> temp.outputStream().use { i.copyTo(it) } }
+    temp.copyTo(font)
+}
+
+android {
+    namespace = "id.touring.app"
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
+    defaultConfig { applicationId = "id.touring.app"; minSdk = 26; targetSdk = 36; versionCode = 3; versionName = "0.3" }
+    signingConfigs { getByName("debug") { storeFile = file("debug.keystore"); storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android" } }
+    buildFeatures { compose = true }
+}
+kotlin { compilerOptions { optIn.addAll(
+    "androidx.compose.material3.ExperimentalMaterial3Api",
+    "androidx.compose.material3.ExperimentalMaterial3ExpressiveApi",
+    "androidx.compose.animation.ExperimentalSharedTransitionApi") } }
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended:1.7.8")
+    implementation("androidx.activity:activity-compose:1.11.0")
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
+}

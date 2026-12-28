@@ -1,0 +1,100 @@
+package id.touring.app
+
+import android.Manifest
+import android.content.*
+import android.content.pm.PackageManager
+import android.os.*
+import android.widget.Toast
+import androidx.activity.*
+import androidx.activity.compose.*
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.KeyboardOptions
+import org.osmdroid.config.Configuration
+import kotlin.math.roundToInt
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b); enableEdgeToEdge()
+        Configuration.getInstance().userAgentValue = packageName
+        Ride.init(this)
+        setContent {
+            val dark = isSystemInDarkTheme()
+            val colors = if (Build.VERSION.SDK_INT >= 31) { if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this) }
+                else if (dark) darkColorScheme() else expressiveLightColorScheme()
+            MaterialExpressiveTheme(colorScheme = colors, motionScheme = MotionScheme.expressive(), typography = glimTypography()) { Surface(Modifier.fillMaxSize()) { App() } }
+        }
+    }
+}
+
+fun Context.hasGps() = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+fun clock(s: Long) = "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
+fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull() ?: 0.0
+
+@Composable fun App() {
+    val c = LocalContext.current
+    val prefs = remember { c.getSharedPreferences("user", 0) }
+    var setup by rememberSaveable { mutableStateOf(!prefs.contains("name")) }
+    var intro by rememberSaveable { mutableStateOf(!prefs.getBoolean("intro", false)) }
+    if (intro) Intro { prefs.edit().putBoolean("intro", true).apply(); intro = false }
+    else if (setup) Setup(prefs) { setup = false } else Home(prefs) { setup = true }
+}
+
+/** Ikon di dalam bentuk MaterialShapes. */
+@Composable fun ShapeIcon(shape: androidx.compose.ui.graphics.Shape, size: Int, content: @Composable () -> Unit) {
+    Surface(Modifier.size(size.dp), shape = shape, color = MaterialTheme.colorScheme.primaryContainer) {
+        Box(contentAlignment = Alignment.Center) { content() }
+    }
+}
+
+@Composable fun Home(prefs: SharedPreferences, edit: () -> Unit) {
+    val c = LocalContext.current
+    var tab by rememberSaveable { mutableIntStateOf(if (Ride.state != 0) 1 else 0) }
+    var trips by remember { mutableStateOf(Store.load(c)) }
+    var open by remember { mutableStateOf<Trip?>(null) }
+    val motion = MaterialTheme.motionScheme
+    val riding = tab == 1 && Ride.state == 1 // mode berkendara: navigasi disembunyikan
+    Box(Modifier.fillMaxSize()) {
+        AnimatedContent(tab, transitionSpec = {
+            val dir = if (targetState > initialState) 1 else -1
+            (slideInHorizontally(motion.defaultSpatialSpec<IntOffset>()) { dir * it / 3 } + fadeIn()) togetherWith fadeOut()
+        }, label = "tab") { t ->
+            when (t) {
+                0 -> AnimatedContent(open, label = "trip") { trip ->
+                    if (trip == null) Feed(prefs, trips, { open = it }, { tab = 1 }, edit)
+                    else Detail(trip, { open = null }) {
+                        trips = trips - trip; Store.save(c, trips); open = null
+                    }
+                }
+                1 -> Gas { trip ->
+                    val next = listOf(trip) + trips
+                    Store.save(c, next).also { ok -> if (ok) { trips = next; tab = 0 } }
+                }
+                else -> Garage(prefs, trips, edit)
+            }
+        }
+        AnimatedVisibility(open == null && !riding, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp),
+            enter = slideInVertically { it * 2 }, exit = slideOutVertically { it * 2 }) {
+            HorizontalFloatingToolbar(expanded = true, colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors()) {
+                listOf("Beranda" to Icons.Rounded.Home, "Gas" to Icons.Rounded.Navigation, "Garasi" to Icons.Rounded.TwoWheeler).forEachIndexed { i, (label, icon) ->
+                    ToggleButton(checked = tab == i, onCheckedChange = { tab = i }, shapes = ToggleButtonDefaults.shapes()) {
+                        Icon(icon, label)
+                        AnimatedVisibility(tab == i) { Text(label, Modifier.padding(start = 8.dp)) }
+                    }
+                }
+            }
+        }
+    }
+}
