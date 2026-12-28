@@ -89,7 +89,7 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
             enter = slideInVertically { it * 2 }, exit = slideOutVertically { it * 2 }) {
             HorizontalFloatingToolbar(expanded = true, colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors()) {
                 listOf("Beranda" to Icons.Rounded.Home, "Gas" to Icons.Rounded.Navigation, "Garasi" to Icons.Rounded.TwoWheeler).forEachIndexed { i, (label, icon) ->
-                    ToggleButton(checked = tab == i, onCheckedChange = { tab = i }, shapes = ToggleButtonDefaults.shapes()) {
+                    ToggleButton(checked = tab == i, onCheckedChange = { tab = i }) {
                         Icon(icon, label)
                         AnimatedVisibility(tab == i) { Text(label, Modifier.padding(start = 8.dp)) }
                     }

@@ -119,7 +119,7 @@ import kotlin.math.roundToInt
 @Composable private fun Gauge(label: String, value: Float, range: ClosedFloatingPointRange<Float>, set: (Float) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Text(label, style = MaterialTheme.typography.titleLargeEmphasized)
-        Slider(value = value, onValueChange = set, valueRange = range, track = { SliderDefaults.Track(it, Modifier.height(32.dp)) })
+        Slider(value = value, onValueChange = set, valueRange = range)
     }
 }
 
