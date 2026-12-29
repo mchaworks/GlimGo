@@ -1,5 +1,7 @@
 package id.touring.app
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color as Tint
 import android.annotation.SuppressLint
 import android.graphics.*
 import android.location.*
@@ -77,7 +79,7 @@ private class Me(private val d: Float) : Overlay() {
 @SuppressLint("MissingPermission", "ClickableViewAccessibility")
 @Composable fun Map(line: List<GeoPoint>, modifier: Modifier, route: List<GeoPoint> = emptyList(), here: GeoPoint? = null,
                     fit: List<GeoPoint> = emptyList(), controls: Boolean = false, top: Int = 0, bottom: Int = 0,
-                    hold: (GeoPoint) -> Unit = {}) {
+                    hold: (GeoPoint) -> Unit = {}, backdrop: Backdrop = rememberBackdrop()) {
     val c = LocalContext.current
     val d = LocalDensity.current.density
     val uri = LocalUriHandler.current
@@ -166,28 +168,27 @@ private class Me(private val d: Float) : Overlay() {
     BoxWithConstraints(modifier.clipToBounds()) {
         val head = (top / d).dp; val foot = (bottom / d).dp
         val height = maxHeight
-        AndroidView(factory = { map }, modifier = Modifier.fillMaxSize(), update = { it.setMapCenterOffset(0, (top - bottom) / 2) })
+        AndroidView(factory = { map }, modifier = Modifier.fillMaxSize().source(backdrop), update = { it.setMapCenterOffset(0, (top - bottom) / 2) })
         if (controls) Column(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = foot + 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val roomy = height - head - foot > (if (route.size > 1 || line.size > 1) 280 else 230).dp
-            if (angle != 0f) Control(Icons.Rounded.Navigation, "Hadap utara", turn = angle) { map.mapOrientation = 0f; angle = 0f }
-            if (route.size > 1 || line.size > 1) Control(Icons.Rounded.ZoomOutMap, "Lihat seluruh rute") { follow = false; frame(route + line) }
+            if (angle != 0f) Control(backdrop, Icons.Rounded.Navigation, "Hadap utara", turn = angle) { map.mapOrientation = 0f; angle = 0f }
+            if (route.size > 1 || line.size > 1) Control(backdrop, Icons.Rounded.ZoomOutMap, "Lihat seluruh rute") { follow = false; frame(route + line) }
             if (roomy) {
-                Control(Icons.Rounded.Add, "Perbesar") { map.controller.zoomIn() }
-                Control(Icons.Rounded.Remove, "Perkecil") { map.controller.zoomOut() }
+                Control(backdrop, Icons.Rounded.Add, "Perbesar") { map.controller.zoomIn() }
+                Control(backdrop, Icons.Rounded.Remove, "Perkecil") { map.controller.zoomOut() }
             }
-            Control(Icons.Rounded.MyLocation, "Posisiku", active = follow) { follow = true; here?.let { map.controller.animateTo(it) } }
+            Control(backdrop, Icons.Rounded.MyLocation, "Posisiku", active = follow) { follow = true; here?.let { map.controller.animateTo(it) } }
         }
         Text("© OpenStreetMap contributors", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant,
-            modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = foot + 6.dp).clip(ControlShape)
-                .background(scheme.surface.copy(alpha = .85f))
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = foot + 6.dp).glass(backdrop, CircleShape)
                 .clickable { runCatching { uri.openUri("https://www.openstreetmap.org/copyright") } }
                 .padding(horizontal = 8.dp, vertical = 3.dp))
     }
 }
 
-@Composable private fun Control(icon: ImageVector, label: String, turn: Float = 0f, active: Boolean = false, onClick: () -> Unit) =
-    Surface(onClick = onClick, modifier = Modifier.size(48.dp), shape = ControlShape, shadowElevation = 2.dp,
-        color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface.copy(alpha = .95f),
+@Composable private fun Control(back: Backdrop, icon: ImageVector, label: String, turn: Float = 0f, active: Boolean = false, onClick: () -> Unit) =
+    Surface(onClick = onClick, modifier = Modifier.size(48.dp).glass(back, CircleShape), shape = CircleShape,
+        color = if (active) MaterialTheme.colorScheme.primaryContainer else Tint.Transparent,
         contentColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) {
         Box(contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(22.dp).rotate(turn)) }
     }

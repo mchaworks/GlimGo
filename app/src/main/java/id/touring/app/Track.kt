@@ -160,8 +160,8 @@ fun paceSeries(log: List<P>, still: Float): List<Pair<Double, Double?>> {
 
 fun shareText(type: Int, km: Double, sec: Long, movingMs: Long): String {
     val ms = if (movingMs > 0) movingMs else sec * 1000
-    val avg = if (type == 1) "pace ${pace(ms, km)} /km" else "rata-rata ${if (ms > 0) (km * 3_600_000 / ms).toInt() else 0} km/jam"
-    return "Glimtour %s %.1f km, %s".format(if (type == 1) "lari" else "touring", km, avg) + if (movingMs > 0) "" else " (dari durasi)"
+    val avg = if (sport(type).foot) "pace ${pace(ms, km)} /km" else "rata-rata ${if (ms > 0) (km * 3_600_000 / ms).toInt() else 0} km/jam"
+    return "Glimgo %s %.1f km, %s".format(sport(type).label.lowercase(), km, avg) + if (movingMs > 0) "" else " (dari durasi)"
 }
 
 fun mmss(ms: Long): String = "%d:%02d".format(ms / 60_000, ms / 1000 % 60)

@@ -56,7 +56,10 @@ import kotlin.math.roundToInt
     val progress by animateFloatAsState((step + 1) / 3f, motion.slowSpatialSpec(), label = "progress")
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("glimtour", style = MaterialTheme.typography.headlineSmallEmphasized, color = MaterialTheme.colorScheme.primary)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Logo(40.dp)
+            Text("glimgo", style = MaterialTheme.typography.headlineSmallEmphasized, color = MaterialTheme.colorScheme.primary)
+        }
         LinearWavyProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
         AnimatedContent(step, Modifier.weight(1f), transitionSpec = {
             val dir = if (targetState > initialState) 1 else -1
@@ -76,7 +79,7 @@ import kotlin.math.roundToInt
                         Field("Motor", bike, ::next) { bike = it }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                             listOf("Beat", "Vario", "Scoopy", "NMAX", "Aerox", "Vespa").forEach {
-                                FilterChip(selected = bike == it, onClick = { bike = it; focus.clearFocus() }, label = { Text(it) })
+                                ToggleButton(checked = bike == it, onCheckedChange = { _ -> bike = it; focus.clearFocus() }) { Text(it) }
                             }
                         }
                     }
@@ -104,15 +107,9 @@ import kotlin.math.roundToInt
     }
 }
 
-/** Bentuk di belakang ikon berputar tiap ganti langkah atau diketuk. */
-@Composable private fun Hero(step: Int) {
-    var taps by rememberSaveable { mutableIntStateOf(0) }
-    val turn by animateFloatAsState((step + taps) * 135f, MaterialTheme.motionScheme.slowSpatialSpec(), label = "turn")
-    val shape = listOf(MaterialShapes.Sunny, MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf)[(step + taps) % 3].toShape()
-    Box(Modifier.size(160.dp).clickable(interactionSource = null, indication = null) { taps++ }, contentAlignment = Alignment.Center) {
-        Surface(Modifier.fillMaxSize().graphicsLayer { rotationZ = turn }, shape = shape, color = MaterialTheme.colorScheme.primaryContainer) {}
-        Glim(Pose.entries[step], 164.dp)
-    }
+@Composable private fun Hero(step: Int) = FunShape(160.dp, step) {
+    Icon(listOf(Icons.Rounded.WavingHand, Icons.Rounded.TwoWheeler, Icons.Rounded.LocalGasStation)[step], null,
+        Modifier.size(72.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
 }
 
 @Suppress("DEPRECATION")

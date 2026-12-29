@@ -1,0 +1,8 @@
+<resources>
+    <color name="ic_back">#F4233F</color>
+    <color name="ic_road">#FFFFFF</color>
+    <color name="share_dark">#38276B</color>
+    <color name="share_light">#E8DDFF</color>
+    <color name="share_accent">#CFBCFF</color>
+    <color name="share_route">#7C5CD6</color>
+</resources>

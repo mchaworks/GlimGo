@@ -51,7 +51,7 @@ object Ride {
         journal?.append(km, top, millis(), type, moving, climb.gain, p, state == 1)
     }
     fun start() { if (state == 0) reset(); since = now(); climb.reset()
-        filter = if (type == 1) GpsFilter(12f, GpsFilter.RUN_STILL, 3.0) else GpsFilter(); state = 1; checkpoint() }
+        filter = if (sport(type).foot) GpsFilter(12f, GpsFilter.RUN_STILL, 3.0) else GpsFilter(); state = 1; checkpoint() }
     private var interrupted = false
     /** Lanjutkan rekaman yang terputus saat servis dihidupkan ulang oleh sistem. */
     fun resume(): Boolean {
@@ -160,7 +160,7 @@ object Store {
 fun fetchRoute(a: GeoPoint, b: GeoPoint): List<GeoPoint> {
     val q = """{"locations":[{"lat":${a.latitude},"lon":${a.longitude}},{"lat":${b.latitude},"lon":${b.longitude}}],"costing":"motorcycle","costing_options":{"motorcycle":{"use_highways":0,"use_tolls":0}}}"""
     val c = URL("https://valhalla1.openstreetmap.de/route?json=" + URLEncoder.encode(q, "UTF-8")).openConnection()
-    c.setRequestProperty("User-Agent", "Glimtour/0.3"); c.connectTimeout = 10000; c.readTimeout = 20000
+    c.setRequestProperty("User-Agent", "Glimgo/0.3"); c.connectTimeout = 10000; c.readTimeout = 20000
     val s = JSONObject(c.getInputStream().bufferedReader().readText()).getJSONObject("trip").getJSONArray("legs").getJSONObject(0).getString("shape")
     var i = 0
     fun next(): Int {
@@ -175,8 +175,8 @@ fun fetchRoute(a: GeoPoint, b: GeoPoint): List<GeoPoint> {
 }
 
 fun gpx(t: Trip): String = buildString {
-    append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><gpx version=\"1.1\" creator=\"Glimtour\" xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><name>${xml(t.title)}</name><desc>${xml(t.desc)}</desc><type>")
-    append(if (t.type == 1) "running" else "motorcycling"); append("</type><trkseg>")
+    append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><gpx version=\"1.1\" creator=\"Glimgo\" xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><name>${xml(t.title)}</name><desc>${xml(t.desc)}</desc><type>")
+    append(sport(t.type).gpx); append("</type><trkseg>")
     if (t.log.size == t.pts.size) t.log.forEach { p ->
         append("<trkpt lat=\"${p.lat}\" lon=\"${p.lon}\">")
         p.alt?.let { append("<ele>$it</ele>") }
@@ -190,4 +190,4 @@ private fun xml(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replac
 /** Waktu untuk pace lari; dihitung dari titik rekaman, fallback untuk trip lama. */
 fun runMs(t: Trip) = knownMoving(t) ?: (t.sec * 1000)
 
-fun gpxName(t: Trip) = "glimtour-${if (t.type == 1) "lari" else "touring"}-${t.date}.gpx"
+fun gpxName(t: Trip) = "glimgo-${sport(t.type).label.lowercase().replace(' ', '-')}-${t.date}.gpx"

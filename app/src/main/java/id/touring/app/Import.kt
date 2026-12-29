@@ -6,7 +6,7 @@ import kotlin.math.abs
 // Logika impor murni, tanpa SDK Health Connect, supaya bisa dites.
 data class RoutePoint(val time: Long, val lat: Double, val lon: Double, val alt: Double?)
 data class Session(val id: String, val pkg: String, val label: String, val title: String, val start: Long, val end: Long,
-    val meters: Double?, val hr: Int?, val gain: Double?, val route: List<RoutePoint>?, val routeState: String)
+    val meters: Double?, val hr: Int?, val gain: Double?, val route: List<RoutePoint>?, val routeState: String, val type: Int = 1)
 data class Plan(val trips: List<Trip>, val added: Int, val duplicate: Int, val noDistance: Int)
 
 /** Buang koordinat tidak sah, waktu ganda, dan lompatan > 12 m/s. Jarak sumber (km trip) tidak diubah. */
@@ -19,7 +19,7 @@ fun Trip.withRoute(route: List<RoutePoint>): Trip {
         val prev = kept.lastOrNull()?.first
         if (prev != null) {
             val d = meters(prev.lat, prev.lon, r.lat, r.lon)
-            if (d / ((r.time - prev.time) / 1000.0) > 12) {
+            if (d / ((r.time - prev.time) / 1000.0) > (if (type == Sport.Sepeda.ordinal) 25 else 12)) {
                 if (++bad < 3) continue
                 // titik lama yang salah atau ada celah: pindah jangkar tanpa menambah jarak
                 if (kept.size == 1) kept.clear()
@@ -34,13 +34,13 @@ fun Trip.withRoute(route: List<RoutePoint>): Trip {
 
 const val MI_FITNESS = "com.xiaomi.wearable"
 
-/** 1 = rekaman Glimtour, 2 = Mi Fitness, 3 = aplikasi Health Connect lain. */
+/** 1 = rekaman Glimgo, 2 = Mi Fitness, 3 = aplikasi Health Connect lain. */
 fun category(t: Trip) = if (!t.imported) 1 else if (t.sourcePackageName == MI_FITNESS) 2 else 3
 
 /** Sumber sama: id atau waktu persis. Sumber lain: mulai DAN selesai berdekatan (2 menit). */
 fun isDuplicate(s: Session, t: Trip): Boolean {
     if (t.sourceRecordId == s.id && (t.sourcePackageName.isEmpty() || t.sourcePackageName == s.pkg)) return true
-    if (t.type != 1) return false
+    if (t.type != s.type) return false
     val m = s.meters
     if (m != null && abs(t.km * 1000 - m) > m * 0.15) return false
     val window = if (t.imported && t.sourcePackageName == s.pkg) 5_000L else 120_000L
@@ -64,7 +64,7 @@ fun plan(existing: List<Trip>, sessions: List<Session>): Plan {
         if (m == null || m <= 0) { none++; continue }
         var date = s.end
         while (all.any { it.date == date }) date++ // date dipakai sebagai kunci unik
-        val t = Trip(date, m / 1000, (s.end - s.start) / 1000, 0, emptyList(), 1, gain = s.gain, title = s.title,
+        val t = Trip(date, m / 1000, (s.end - s.start) / 1000, 0, emptyList(), s.type, gain = s.gain, title = s.title,
             sourceRecordId = s.id, hr = s.hr, sourcePackageName = s.pkg, sourceDisplayName = s.label,
             importProvider = "health_connect", startMs = s.start, routeState = s.routeState)
         all.add(s.route?.let { t.withRoute(it) } ?: t); added++

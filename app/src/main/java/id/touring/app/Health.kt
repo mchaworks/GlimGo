@@ -1,5 +1,13 @@
 package id.touring.app
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.*
@@ -51,7 +59,7 @@ private suspend fun fetch(c: Context, client: HealthConnectClient, days: Int): P
         records += page.records; token = page.pageToken
     } while (!token.isNullOrEmpty())
     var failed = 0
-    val out = records.filter { it.exerciseType == ExerciseSessionRecord.EXERCISE_TYPE_RUNNING || it.exerciseType == ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL }.mapNotNull { s ->
+    val out = records.filter { sportOf(it.exerciseType) != null }.mapNotNull { s ->
         try {
             val metrics = buildSet<AggregateMetric<*>> {
                 add(DistanceRecord.DISTANCE_TOTAL)
@@ -66,17 +74,40 @@ private suspend fun fetch(c: Context, client: HealthConnectClient, days: Int): P
                 if (heart in granted) a[HeartRateRecord.BPM_AVG]?.toInt() else null,
                 if (climb in granted) a[ElevationGainedRecord.ELEVATION_GAINED_TOTAL]?.inMeters else null,
                 (result as? ExerciseRouteResult.Data)?.let { points(it.exerciseRoute) },
-                when (result) { is ExerciseRouteResult.ConsentRequired -> "izin"; is ExerciseRouteResult.NoData -> "tidak ada"; else -> "ada" })
+                when (result) { is ExerciseRouteResult.ConsentRequired -> "izin"; is ExerciseRouteResult.NoData -> "tidak ada"; else -> "ada" }, sportOf(s.exerciseType)!!)
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { failed++; null }
     }
     return out to failed
 }
 
+private fun sportOf(hc: Int) = when (hc) {
+    ExerciseSessionRecord.EXERCISE_TYPE_RUNNING, ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL -> Sport.Lari.ordinal
+    ExerciseSessionRecord.EXERCISE_TYPE_WALKING -> Sport.Jalan.ordinal
+    ExerciseSessionRecord.EXERCISE_TYPE_HIKING -> Sport.Hiking.ordinal
+    ExerciseSessionRecord.EXERCISE_TYPE_BIKING -> Sport.Sepeda.ordinal
+    else -> null
+}
+
 @Composable fun HealthSync(trips: List<Trip>, save: (List<Trip>) -> Boolean) {
-    var open by remember { mutableStateOf(false) }
-    OutlinedButton(onClick = { open = true }, shape = ControlShape) { Text("Health Connect") }
+    var open by rememberSaveable { mutableStateOf(false) }
+    SegmentedListItem(onClick = { open = true }, shapes = ListItemDefaults.segmentedShapes(0, 1), modifier = Modifier.padding(top = 12.dp),
+        leadingContent = { Icon(Icons.Rounded.Sync, null) },
+        supportingContent = { Text("${trips.count { it.imported }} aktivitas dari aplikasi lain") },
+    ) { Text("Sinkronisasi", style = MaterialTheme.typography.titleMedium) }
     if (open) SyncDialog(trips, save) { open = false }
+}
+
+@Composable private fun AppIcon(pkg: String) {
+    val c = LocalContext.current
+    val image = remember(pkg) {
+        runCatching {
+            val d = c.packageManager.getApplicationIcon(pkg)
+            android.graphics.Bitmap.createBitmap(128, 128, android.graphics.Bitmap.Config.ARGB_8888)
+                .also { d.setBounds(0, 0, 128, 128); d.draw(android.graphics.Canvas(it)) }.asImageBitmap()
+        }.getOrNull()
+    }
+    if (image != null) Image(image, null, Modifier.size(40.dp)) else Icon(Icons.Rounded.Apps, null, Modifier.size(40.dp))
 }
 
 @Composable private fun SyncDialog(trips: List<Trip>, save: (List<Trip>) -> Boolean, close: () -> Unit) {
@@ -88,6 +119,7 @@ private suspend fun fetch(c: Context, client: HealthConnectClient, days: Int): P
     var granted by remember { mutableStateOf(emptySet<String>()) }
     var status by remember { mutableStateOf(prefs.getString("hcResult", "")!!) }
     var busy by remember { mutableStateOf(false) }
+    var found by remember { mutableStateOf(emptyMap<String, Int>()) }
     val current by rememberUpdatedState(trips)
     val sdk = remember { HealthConnectClient.getSdkStatus(c) }
     val client = remember { if (sdk == HealthConnectClient.SDK_AVAILABLE) HealthConnectClient.getOrCreate(c) else null }
@@ -109,6 +141,7 @@ private suspend fun fetch(c: Context, client: HealthConnectClient, days: Int): P
                 status = "Menunggu izin"
             } else {
                 val (sessions, failed) = fetch(c, hc, days)
+                found = sessions.groupingBy { it.pkg }.eachCount()
                 val p = plan(current, sessions)
                 if (p.trips != current && !save(p.trips)) status = "Gagal menyimpan"
                 else {
@@ -122,26 +155,55 @@ private suspend fun fetch(c: Context, client: HealthConnectClient, days: Int): P
         catch (e: Exception) { status = "Sinkron gagal: ${e.message}" }
         finally { busy = false }
     }
-    fun mark(p: String) = if (p in granted) "diizinkan" else "belum"
-    AlertDialog(onDismissRequest = { if (!busy) close() }, title = { Text("Health Connect") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (client == null) Text(if (sdk == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED) "Health Connect perlu dipasang atau diperbarui" else "Tidak tersedia di perangkat ini")
-                else {
-                    Text("Wajib · olahraga: ${mark(exercise)}, jarak: ${mark(distance)}")
-                    Text("Opsional · detak jantung: ${mark(heart)}, tanjakan: ${mark(climb)}. Tanpa ini lari tetap bisa diimpor.")
-                    if (granted.containsAll(required) && !granted.containsAll(optional))
-                        TextButton(onClick = { ask.launch(optional - granted) }) { Text("Izinkan data opsional") }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf(7, 30, 90, 365).forEach { d -> FilterChip(days == d, { days = d }, { Text("${d}h") }, shape = ControlShape) }
+    val sources = trips.groupBy { if (it.imported) it.sourcePackageName else c.packageName }.entries.sortedByDescending { e -> e.value.maxOf { it.date } }
+    val access = listOf("Sesi olahraga" to exercise, "Jarak" to distance, "Detak jantung (opsional)" to heart, "Tanjakan (opsional)" to climb)
+    val format = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+    Dialog(onDismissRequest = { if (!busy) close() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Page("Sinkronisasi", "Lewat Health Connect", { if (!busy) close() }) {
+                item {
+                    Surface(Modifier.fillMaxWidth(), shape = PanelShape, color = MaterialTheme.colorScheme.primaryContainer) {
+                        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (client == null) Text(if (sdk == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED) "Health Connect perlu dipasang atau diperbarui" else "Health Connect tidak tersedia di perangkat ini")
+                            Text("Sinkron terakhir: " + if (last == 0L) "belum pernah" else format.format(Date(last)), style = MaterialTheme.typography.titleMedium)
+                            if (status.isNotEmpty()) Text(status)
+                            if (busy) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                            Text("Rentang data")
+                            Segments(listOf("7h", "30h", "90h", "365h"), listOf(7, 30, 90, 365).indexOf(days)) { days = listOf(7, 30, 90, 365)[it] }
+                            Button(enabled = client != null && !busy, onClick = { sync() }, shapes = ButtonDefaults.shapes(),
+                                modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Sinkron sekarang") }
+                        }
                     }
-                    Text("Sinkron terakhir: " + if (last == 0L) "belum pernah" else DateFormat.getDateTimeInstance().format(Date(last)))
-                    if (status.isNotEmpty()) Text(status)
+                }
+                item { Text("Sumber data", Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleLargeEmphasized) }
+                if (sources.isEmpty()) item { Text("Belum ada data. Sambungkan aplikasi jam atau olahragamu ke Health Connect, lalu sinkron.") }
+                itemsIndexed(sources) { i, (pkg, list) ->
+                    val latest = list.maxBy { it.date }
+                    SegmentedListItem(onClick = {}, shapes = ListItemDefaults.segmentedShapes(i, sources.size),
+                        modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap),
+                        leadingContent = { AppIcon(pkg) },
+                        supportingContent = {
+                            Column {
+                                Text("%d aktivitas · %.1f km".format(list.size, list.sumOf { it.km }) + (found[pkg]?.let { " · $it sesi terbaca" } ?: ""))
+                                Text(list.map { sport(it.type).label }.distinct().joinToString())
+                                Text("Terakhir ${format.format(Date(latest.date))}")
+                                Text(pkg, style = MaterialTheme.typography.labelSmall)
+                            }
+                        },
+                    ) { Text(if (latest.imported) sourceName(latest) else "Glimgo (rekaman sendiri)", style = MaterialTheme.typography.titleMedium) }
+                }
+                item { Text("Izin", Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleLargeEmphasized) }
+                itemsIndexed(access) { i, (name, permission) ->
+                    val on = permission in granted
+                    SegmentedListItem(onClick = { if (!on && client != null) ask.launch(setOf(permission)) }, shapes = ListItemDefaults.segmentedShapes(i, access.size),
+                        modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap),
+                        leadingContent = { Icon(if (on) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null) },
+                        supportingContent = { Text(if (on) "Diizinkan" else "Ketuk untuk mengizinkan") },
+                    ) { Text(name) }
                 }
             }
-        },
-        confirmButton = { Button(enabled = client != null && !busy, onClick = { sync() }, shape = ControlShape) { Text("Sinkron") } },
-        dismissButton = { TextButton(enabled = !busy, onClick = close) { Text("Tutup") } })
+        }
+    }
 }
 
 /** Rute milik aplikasi lain butuh persetujuan per sesi; hanya atas permintaan pengguna. */
@@ -156,6 +218,6 @@ private suspend fun fetch(c: Context, client: HealthConnectClient, days: Int): P
             else -> ""
         }
     }
-    OutlinedButton(onClick = { runCatching { ask.launch(t.sourceRecordId) }.onFailure { status = "Gagal mengambil rute" } }, shape = ControlShape) { Text("Ambil rute") }
+    OutlinedButton(onClick = { runCatching { ask.launch(t.sourceRecordId) }.onFailure { status = "Gagal mengambil rute" } }, shapes = ButtonDefaults.shapes()) { Text("Ambil rute") }
     if (status.isNotEmpty()) Text(status)
 }

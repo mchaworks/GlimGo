@@ -1,5 +1,7 @@
 package id.touring.app
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
 import android.Manifest
 import android.content.*
 import android.content.pm.PackageManager
@@ -71,14 +73,16 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
     var open by remember { mutableStateOf<Trip?>(null) }
     val motion = MaterialTheme.motionScheme
     val riding = tab == 1 && Ride.state == 1 // mode berkendara: navigasi disembunyikan
+    val back = rememberBackdrop()
+    BackHandler(tab == 2) { tab = 0 }
     Box(Modifier.fillMaxSize()) {
-        AnimatedContent(tab, transitionSpec = {
+        AnimatedContent(tab, Modifier.fillMaxSize().source(back).background(MaterialTheme.colorScheme.surfaceContainer), transitionSpec = {
             val dir = if (targetState > initialState) 1 else -1
             (slideInHorizontally(motion.defaultSpatialSpec<IntOffset>()) { dir * it / 3 } + fadeIn()) togetherWith fadeOut()
         }, label = "tab") { t ->
             when (t) {
                 0 -> AnimatedContent(open, label = "trip", contentKey = { it?.date }) { trip ->
-                    if (trip == null) Feed(prefs, trips, { open = it }, { tab = 1 }, edit) {
+                    if (trip == null) Feed(prefs, trips, { open = it }, { tab = 1 }) {
                         HealthSync(trips) { next ->
                             Store.save(c, next).also { ok -> if (ok) trips = next }
                         }
@@ -96,14 +100,19 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
                     val next = listOf(trip) + trips
                     Store.save(c, next).also { ok -> if (ok) { trips = next; tab = 0 } }
                 }
-                else -> Garage(prefs, trips.filter { it.type == 0 }, edit)
+                else -> Garage(prefs, trips.filter { it.type == 0 }, edit) { tab = 0 }
             }
         }
         AnimatedVisibility(open == null && !riding, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp),
             enter = slideInVertically { it * 2 }, exit = slideOutVertically { it * 2 }) {
-            HorizontalFloatingToolbar(expanded = true, colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors()) {
+            val scheme = MaterialTheme.colorScheme
+            Row(Modifier.glass(back, CircleShape, scheme.surfaceContainerHigh.copy(alpha = .55f), 36.dp).padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 listOf("Beranda" to Icons.Rounded.Home, "Gas" to Icons.Rounded.Navigation, "Garasi" to Icons.Rounded.TwoWheeler).forEachIndexed { i, (label, icon) ->
-                    ToggleButton(checked = tab == i, onCheckedChange = { tab = i }) {
+                    ToggleButton(checked = tab == i, onCheckedChange = { tab = i }, modifier = Modifier.height(56.dp),
+                        colors = ToggleButtonDefaults.toggleButtonColors(
+                            containerColor = if (i == 1) scheme.primaryContainer else Color.Transparent,
+                            contentColor = if (i == 1) scheme.onPrimaryContainer else scheme.onSurfaceVariant)) {
                         Icon(icon, label)
                         AnimatedVisibility(tab == i) { Text(label, Modifier.padding(start = 8.dp)) }
                     }

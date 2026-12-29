@@ -1,0 +1,46 @@
+package id.touring.app
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/** Grup tombol tersambung M3 Expressive untuk memilih satu dari beberapa. */
+@Composable fun Segments(labels: List<String>, selected: Int, modifier: Modifier = Modifier, pick: (Int) -> Unit) =
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        labels.forEachIndexed { i, n ->
+            ToggleButton(checked = selected == i, onCheckedChange = { pick(i) }, modifier = Modifier.weight(1f),
+                shapes = when (i) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    labels.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text(n, maxLines = 1) }
+        }
+    }
+
+/** Bentuk yang berputar dan berganti saat diketuk. */
+@Composable fun FunShape(size: Dp, turns: Int = 0, content: @Composable () -> Unit) {
+    var taps by rememberSaveable { mutableIntStateOf(0) }
+    val n = turns + taps
+    val turn by animateFloatAsState(n * 135f, MaterialTheme.motionScheme.slowSpatialSpec(), label = "turn")
+    val shape = listOf(MaterialShapes.Sunny, MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf)[n % 3].toShape()
+    Box(Modifier.size(size).clickable(interactionSource = null, indication = null) { taps++ }, contentAlignment = Alignment.Center) {
+        Surface(Modifier.fillMaxSize().graphicsLayer { rotationZ = turn }, shape = shape, color = MaterialTheme.colorScheme.primaryContainer) {}
+        content()
+    }
+}
+
+@Composable fun Logo(size: Dp, modifier: Modifier = Modifier) =
+    Surface(modifier.size(size), shape = MaterialTheme.shapes.extraLarge, color = colorResource(R.color.ic_back)) {
+        Icon(painterResource(R.drawable.logo), "Glimgo", Modifier.fillMaxSize(), tint = Color.Unspecified)
+    }

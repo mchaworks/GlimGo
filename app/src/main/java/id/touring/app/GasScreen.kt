@@ -1,5 +1,6 @@
 package id.touring.app
 
+import androidx.compose.foundation.shape.CircleShape
 import android.annotation.SuppressLint
 import android.content.*
 import android.location.*
@@ -75,11 +76,13 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
     val left = remember(here, route) { if (here == null || route.size < 2) null else length(route.drop(route.indices.minBy { route[it].distanceToAsDouble(here) })) }
     val trail = remember(Ride.pts.size) { Ride.pts.toList() }
 
+    val back = rememberBackdrop()
+    val scheme = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize()) {
-        Map(line = trail, route = route, here = here, fit = if (Ride.state == 0) route else emptyList(),
+        Map(backdrop = back, line = trail, route = route, here = here, fit = if (Ride.state == 0) route else emptyList(),
             modifier = Modifier.fillMaxSize(), controls = true, top = headPx, bottom = footPx, hold = { p -> go { p } })
-        Surface(Modifier.onSizeChanged { headPx = it.height }.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth(),
-            shape = PanelShape, shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surface.copy(alpha = .95f)) {
+        Surface(Modifier.onSizeChanged { headPx = it.height }.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().glass(back, CircleShape),
+            shape = CircleShape, color = Color.Transparent, contentColor = scheme.onSurface) {
             Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextField(query, { query = it }, Modifier.weight(1f), singleLine = true,
                     placeholder = { Text("Mau ke mana?") },
@@ -88,32 +91,27 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                         focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
-                if (route.isNotEmpty()) FilledTonalIconButton(onClick = { route = emptyList() }, shape = ControlShape, modifier = Modifier.padding(end = 8.dp).size(48.dp)) { Icon(Icons.Rounded.Close, "Hapus rute") }
-                if (busy) ContainedLoadingIndicator(Modifier.size(48.dp), containerShape = ControlShape)
-                else FilledIconButton(onClick = { search() }, shape = ControlShape, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Search, "Cari rute") }
+                if (route.isNotEmpty()) FilledTonalIconButton(onClick = { route = emptyList() }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.padding(end = 8.dp).size(48.dp)) { Icon(Icons.Rounded.Close, "Hapus rute") }
+                if (busy) ContainedLoadingIndicator(Modifier.size(48.dp))
+                else FilledIconButton(onClick = { search() }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Search, "Cari rute") }
             }
         }
-        val bottom by animateDpAsState(if (running) 12.dp else 88.dp, label = "bottom")
-        Surface(Modifier.align(Alignment.BottomCenter).onSizeChanged { footPx = it.height }.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = bottom.coerceAtLeast(0.dp)).fillMaxWidth(),
-            shape = PanelShape, shadowElevation = 6.dp) {
+        val bottom by animateDpAsState(if (running) 12.dp else 92.dp, label = "bottom")
+        Surface(Modifier.align(Alignment.BottomCenter).onSizeChanged { footPx = it.height }.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = bottom.coerceAtLeast(0.dp)).fillMaxWidth().glass(back, PanelShape),
+            shape = PanelShape, color = Color.Transparent, contentColor = scheme.onSurface) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val secs = remember(tick, Ride.state) { Ride.seconds() }
                 val speed by animateFloatAsState((Ride.speed / 140f).coerceIn(0f, 1f), label = "speed")
-                if (Ride.state == 0) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Touring", "Lari").forEachIndexed { i, n ->
-                        FilterChip(Ride.type == i, { Ride.type = i }, { Text(n) }, Modifier.weight(1f), shape = ControlShape)
-                    }
-                }
+                if (Ride.state == 0) SportPicker(Ride.type) { Ride.type = it }
                 if (Ride.state != 0) Text("Gerak ${clock(Ride.moving / 1000)} · Berhenti ${clock((secs - Ride.moving / 1000).coerceAtLeast(0))} · rata-rata " +
-                    (if (Ride.type == 1) "${pace(Ride.moving, Ride.km)} /km" else "${if (Ride.moving > 0) (Ride.km * 3_600_000 / Ride.moving).toInt() else 0} km/jam") +
+                    (if (sport(Ride.type).foot) "${pace(Ride.moving, Ride.km)} /km" else "${if (Ride.moving > 0) (Ride.km * 3_600_000 / Ride.moving).toInt() else 0} km/jam") +
                     (if (running) if (Ride.gps()) " · GPS OK" else " · mencari GPS" else ""), style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(Modifier.weight(1.2f).height(144.dp), shape = ControlShape, color = MaterialTheme.colorScheme.primaryContainer) {
+                    Surface(Modifier.weight(1.2f).height(144.dp), shape = ControlShape, color = scheme.primaryContainer.copy(alpha = .8f)) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                            Text(if (Ride.type == 0) "${Ride.speed}" else if (Ride.mps >= GpsFilter.RUN_STILL) pace((1_000_000 / Ride.mps).toLong(), 1.0) else "--:--", style = MaterialTheme.typography.displayLargeEmphasized, maxLines = 1)
+                            Text(if (!sport(Ride.type).foot) "${Ride.speed}" else if (Ride.mps >= GpsFilter.RUN_STILL) pace((1_000_000 / Ride.mps).toLong(), 1.0) else "--:--", style = MaterialTheme.typography.displayLargeEmphasized, maxLines = 1)
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (Ride.type == 1) "min/km · ${Ride.speed} km/jam" else "km/jam", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                                Glim(Pose.Ride, 40.dp, moving = running && Ride.speed > 0)
+                                Text(if (sport(Ride.type).foot) "min/km · ${Ride.speed} km/jam" else "km/jam", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                             }
                             LinearWavyProgressIndicator(progress = { speed }, modifier = Modifier.fillMaxWidth())
                         }
@@ -135,7 +133,7 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
                         else if (!c.hasGps()) say("Izin lokasi belum aktif")
                         else if (!c.getSystemService(LocationManager::class.java).isProviderEnabled(LocationManager.GPS_PROVIDER)) say("Nyalakan GPS dulu")
                         else { Ride.start(); c.startForegroundService(Intent(c, GpsService::class.java)) }
-                    }, shape = ControlShape, modifier = Modifier.weight(1f).height(h)) {
+                    }, shapes = ButtonDefaults.shapesFor(h), modifier = Modifier.weight(1f).height(h)) {
                         Icon(if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(24.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(if (running) "Jeda" else if (Ride.state == 2) "Lanjut" else "Mulai", style = MaterialTheme.typography.titleLargeEmphasized)
@@ -152,7 +150,7 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
                                 c.stopService(Intent(c, GpsService::class.java)); Ride.reset()
                                 if (short) say("Trip terlalu pendek, tidak disimpan")
                             }
-                        }, shape = ControlShape, modifier = Modifier.size(width = 72.dp, height = h), contentPadding = PaddingValues(0.dp)) {
+                        }, shapes = ButtonDefaults.shapesFor(h), modifier = Modifier.size(width = 72.dp, height = h), contentPadding = PaddingValues(0.dp)) {
                             Icon(Icons.Rounded.Stop, "Selesai", Modifier.size(24.dp))
                         }
                     }
@@ -163,7 +161,7 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
 }
 
 @Composable private fun Stat(value: String, label: String) =
-    Surface(Modifier.fillMaxWidth().height(68.dp), shape = ControlShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+    Surface(Modifier.fillMaxWidth().height(68.dp), shape = ControlShape, color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .6f)) {
         Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.Center) {
             Text(value, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1)
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
