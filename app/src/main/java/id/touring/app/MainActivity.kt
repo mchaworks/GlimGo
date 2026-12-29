@@ -30,6 +30,7 @@ import kotlin.math.roundToInt
 class MainActivity : ComponentActivity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b); enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= 31) { Splash.logo = null; splashScreen.setOnExitAnimationListener { splashExit(it) } }
         // minta refresh rate tertinggi (mis. 120 Hz) pada resolusi yang sama
         @Suppress("DEPRECATION") val screen = windowManager.defaultDisplay
         val now = screen.mode
@@ -82,8 +83,7 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
     BackHandler(tab == 2) { tab = 0 }
     Box(Modifier.fillMaxSize()) {
         AnimatedContent(tab, Modifier.fillMaxSize().source(back).background(MaterialTheme.colorScheme.surfaceContainer), transitionSpec = {
-            val dir = if (targetState > initialState) 1 else -1
-            (slideInHorizontally(motion.defaultSpatialSpec<IntOffset>()) { dir * it / 3 } + fadeIn()) togetherWith fadeOut()
+            (fadeIn(androidx.compose.animation.core.tween(220, 60)) + scaleIn(androidx.compose.animation.core.tween(220, 60), initialScale = .96f)) togetherWith fadeOut(androidx.compose.animation.core.tween(90))
         }, label = "tab") { t ->
             when (t) {
                 0 -> SharedTransitionLayout { AnimatedContent(open, label = "trip", contentKey = { it?.date }) { trip -> CompositionLocalProvider(LocalShared provides this@SharedTransitionLayout, LocalVisibility provides this@AnimatedContent) {
@@ -92,14 +92,14 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
                             Store.save(c, next).also { ok -> if (ok) trips = next }
                         }
                     }
-                    else Detail(trip, { open = null }, { new ->
+                    else Box(Modifier.shared("${Splash.from}${trip.date}")) { Detail(trip, { open = null }, { new ->
                         val next = trips.map { if (it.date == new.date) new else it }
                         Store.save(c, next).also { ok -> if (ok) { trips = next; open = new } }
                     }) {
                         val next = trips - trip
                         if (Store.save(c, next)) { trips = next; open = null }
                         else Toast.makeText(c, "Gagal menghapus, data tetap aman", Toast.LENGTH_LONG).show()
-                    }
+                    } }
                 } } }
                 1 -> Gas { trip ->
                     val next = listOf(trip) + trips

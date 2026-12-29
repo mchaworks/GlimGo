@@ -66,10 +66,11 @@ import androidx.compose.ui.unit.dp
 @Composable fun HomeSummary(trips: List<Trip>, vehicles: List<Vehicle>, open: (Trip) -> Unit) =
     Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
         val scheme = MaterialTheme.colorScheme
+        val groups = remember(trips, vehicles) { trips.groupBy { group(it, vehicles) } }
         Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(Triple("Olahraga", Sport.Lari.icon, scheme.primaryContainer), Triple("Motor", Sport.Touring.icon, scheme.tertiaryContainer),
                 Triple("Mobil", Icons.Rounded.DirectionsCar, scheme.secondaryContainer)).forEachIndexed { i, (label, icon, color) ->
-                val l = trips.filter { group(it, vehicles) == i }
+                val l = groups[i].orEmpty()
                 Surface(Modifier.weight(1f), shape = ControlShape, color = color) {
                     Column(Modifier.padding(12.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Icon(icon, null)
@@ -81,13 +82,13 @@ import androidx.compose.ui.unit.dp
                 }
             }
         }
-        val recent = trips.sortedByDescending { it.date }.take(3)
+        val recent = remember(trips) { trips.sortedByDescending { it.date }.take(3) }
         if (recent.isNotEmpty()) Text("Terbaru", Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.titleLargeEmphasized)
         recent.forEachIndexed { i, t ->
             val ms = if (t.moving > 0) t.moving else t.sec * 1000
             val rate = if (sport(t.type).foot) "${pace(ms, t.km)} /km" else "${if (ms > 0) (t.km * 3_600_000 / ms).toInt() else 0} km/jam"
             val date = java.text.DateFormat.getDateInstance().format(java.util.Date(t.date))
-            SegmentedListItem(onClick = { open(t) }, shapes = ListItemDefaults.segmentedShapes(i, recent.size),
+            SegmentedListItem(onClick = { Splash.from = "r"; open(t) }, modifier = Modifier.shared("r${t.date}"), shapes = ListItemDefaults.segmentedShapes(i, recent.size),
                 leadingContent = { ShapeIcon(MaterialShapes.Cookie9Sided.toShape(), 48, listOf(scheme.primaryContainer, scheme.tertiaryContainer, scheme.secondaryContainer)[group(t, vehicles)]) {
                     Icon(if (group(t, vehicles) == 2) Icons.Rounded.DirectionsCar else sport(t.type).icon, null) } },
                 supportingContent = { Text("${"%.1f".format(t.km)} km · ${clock(t.sec)} · $rate\n$date" +

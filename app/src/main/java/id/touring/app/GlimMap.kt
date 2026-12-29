@@ -32,21 +32,27 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import org.osmdroid.util.GeoPoint
+import androidx.compose.ui.graphics.luminance
 
 private class MapColors(val land: Int, val water: Int, val green: Int, val block: Int, val road: Int, val edge: Int,
     val text: Int, val accent: Int, val soft: Int, val helmet: Int)
 
 private class Scene(val map: MapLibreMap, val me: GeoJsonSource, val route: GeoJsonSource, val trail: GeoJsonSource, val icon: SymbolLayer)
-private class Pose { var at: GeoPoint? = null; var angle = 0f }
+private class Pose { var moved = false; var at: GeoPoint? = null; var angle = 0f }
 
-/** Peta navigasi: kamera miring mengikuti arah jalan, warnanya ikut tema app. */
+/** Peta navigasi: kamera miring mengikuti arah jalan, garis rutenya ikut tema app. */
 @Composable fun GlimMap(backdrop: Backdrop, line: List<GeoPoint>, route: List<GeoPoint>, here: GeoPoint?, type: Int, speed: Int,
     top: Int, bottom: Int, modifier: Modifier, hold: (GeoPoint) -> Unit) {
     val c = LocalContext.current
     val s = MaterialTheme.colorScheme
-    val colors = remember(s) { MapColors(s.surfaceContainer.toArgb(), s.secondaryContainer.toArgb(), s.tertiaryContainer.toArgb(),
-        s.surfaceContainerHighest.toArgb(), s.surfaceContainerLowest.toArgb(), s.outlineVariant.toArgb(),
-        s.onSurface.toArgb(), s.primary.toArgb(), s.primaryContainer.toArgb(), s.tertiary.toArgb()) }
+    val dark = s.surface.luminance() < 0.5f
+    val colors = remember(s) {
+        fun col(night: Long, day: Long) = (if (dark) night else day).toInt()
+        // urutan: darat, air, hijau, bangunan, jalan, tepi, teks
+        MapColors(col(0xFF1C1E21, 0xFFF4F3EF), col(0xFF17344A, 0xFFAAD3EE), col(0xFF1F2B23, 0xFFDDEBD5),
+            col(0xFF282B2F, 0xFFE6E3DD), col(0xFF6B7078, 0xFFFFFFFF), col(0xFF0F1012, 0xFFBDB8AF), col(0xFFE8E8E8, 0xFF333333),
+            s.primary.toArgb(), s.primaryContainer.toArgb(), s.tertiary.toArgb())
+    }
     val size = with(LocalDensity.current) { 72.dp.roundToPx() }
     val onHold by rememberUpdatedState(hold)
     var scene by remember { mutableStateOf<Scene?>(null) }
@@ -54,8 +60,7 @@ private class Pose { var at: GeoPoint? = null; var angle = 0f }
     val pose = remember { Pose() }
     val view = remember {
         MapLibre.getInstance(c)
-        // textureMode supaya blur kaca bisa membaca isi peta
-        MapView(c, MapLibreMapOptions.createFromAttributes(c).textureMode(true))
+        MapView(c, MapLibreMapOptions.createFromAttributes(c))
     }
 
     DisposableEffect(view) {
@@ -72,7 +77,7 @@ private class Pose { var at: GeoPoint? = null; var angle = 0f }
         }
         life.addObserver(watch)
         view.getMapAsync { map ->
-            view.setMaximumFps(120)
+            view.setMaximumFps(30)
             map.uiSettings.isLogoEnabled = false
             map.addOnCameraMoveStartedListener { if (it == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) follow = false }
             map.addOnMapLongClickListener { onHold(GeoPoint(it.latitude, it.longitude)); true }
@@ -98,7 +103,7 @@ private class Pose { var at: GeoPoint? = null; var angle = 0f }
                 stroke("route-edge", "route", colors.soft, 16f)
                 stroke("route-line", "route", colors.accent, 10f)
                 stroke("trail-line", "trail", colors.helmet, 5f)
-                style.addImage("me", rider(type, size, colors))
+                style.addImage("me", arrow(size))
                 val icon = SymbolLayer("me-icon", "me").withProperties(PropertyFactory.iconImage("me"),
                     PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true),
                     PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
@@ -114,12 +119,14 @@ private class Pose { var at: GeoPoint? = null; var angle = 0f }
     LaunchedEffect(scene, line) { scene?.trail?.draw(line) }
 
     // gerak halus di antara dua titik GPS
-    LaunchedEffect(scene, here, follow, top, bottom) {
+    LaunchedEffect(scene, here, route, follow, top, bottom) {
         val now = scene ?: return@LaunchedEffect
         val target = here ?: return@LaunchedEffect
         val start = pose.at ?: target
         val angle = pose.angle
-        val heading = if (start.distanceToAsDouble(target) > 3) start.bearingTo(target).toFloat() else angle
+        if (start.distanceToAsDouble(target) > 3) pose.moved = true
+        val heading = if (start.distanceToAsDouble(target) > 3) start.bearingTo(target).toFloat()
+            else if (!pose.moved) routeHeading(route, target) ?: angle else angle
         val turn = ((heading - angle) % 360 + 540) % 360 - 180
         val zoom = if (sport(type).foot) 18.0 else 18.0 - (speed / 40.0).coerceIn(0.0, 2.2)
         val old = now.map.cameraPosition.zoom
@@ -131,7 +138,7 @@ private class Pose { var at: GeoPoint? = null; var angle = 0f }
                 start.longitude + (target.longitude - start.longitude) * value)
             pose.at = p; pose.angle = angle + turn * value
             now.me.setGeoJson(Point.fromLngLat(p.longitude, p.latitude))
-            now.icon.setProperties(PropertyFactory.iconRotate(pose.angle))
+            if (turn != 0f) now.icon.setProperties(PropertyFactory.iconRotate(pose.angle))
             if (follow) now.map.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder()
                 .target(LatLng(p.latitude, p.longitude)).zoom(from + (zoom - from) * value).tilt(55.0)
                 .bearing(pose.angle.toDouble()).padding(0.0, top + lead, 0.0, bottom.toDouble()).build()))
@@ -168,23 +175,22 @@ private fun tint(style: Style, c: MapColors) = style.layers.forEach { layer ->
     }
 }
 
-/** Karakter dilihat dari atas, menghadap ke utara: motor, sepeda, atau pelari. */
-private fun rider(type: Int, size: Int, c: MapColors): Bitmap {
+/** Arah ke titik rute sekitar 30 m di depan posisi terdekat. */
+private fun routeHeading(route: List<GeoPoint>, at: GeoPoint): Float? {
+    if (route.size < 2) return null
+    val near = route.indices.minBy { route[it].distanceToAsDouble(at) }
+    val next = route.drop(near + 1).firstOrNull { at.distanceToAsDouble(it) > 30 } ?: route.last()
+    return at.bearingTo(next).toFloat()
+}
+
+/** Panah navigasi menghadap ke utara; diputar mengikuti arah jalan. */
+private fun arrow(size: Int): Bitmap {
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap).apply { scale(size / 100f, size / 100f) }
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    fun box(l: Float, t: Float, r: Float, b: Float, color: Int) { paint.color = color; canvas.drawRoundRect(l, t, r, b, 9f, 9f, paint) }
-    fun dot(y: Float, radius: Float, color: Int) { paint.color = color; canvas.drawCircle(50f, y, radius, paint) }
-    dot(50f, 48f, c.soft)
-    if (!sport(type).foot) {
-        val wide = if (sport(type) == Sport.Sepeda) 4f else 8f
-        box(50 - wide, 8f, 50 + wide, 32f, c.text)
-        box(50 - wide, 68f, 50 + wide, 92f, c.text)
-        box(50 - wide - 5, 30f, 50 + wide + 5, 74f, c.accent)
-        box(24f, 30f, 76f, 37f, c.text)
-    }
-    box(31f, 46f, 69f, 66f, c.accent)
-    dot(50f, 17f, c.road)
-    dot(50f, 14f, c.helmet)
+    paint.color = 0xFFFFFFFF.toInt(); canvas.drawCircle(50f, 50f, 46f, paint)
+    paint.color = 0xFF1A73E8.toInt(); canvas.drawCircle(50f, 50f, 39f, paint)
+    paint.color = 0xFFFFFFFF.toInt()
+    canvas.drawPath(android.graphics.Path().apply { moveTo(50f, 18f); lineTo(73f, 72f); lineTo(50f, 60f); lineTo(27f, 72f); close() }, paint)
     return bitmap
 }

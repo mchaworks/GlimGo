@@ -1,0 +1,9 @@
+<resources>
+    <color name="splash_back">@android:color/system_neutral1_50</color>
+    <style name="Theme.Glim" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/splash_back</item>
+        <item name="android:windowSplashScreenBackground">@color/splash_back</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/logo</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/ic_back</item>
+    </style>
+</resources>

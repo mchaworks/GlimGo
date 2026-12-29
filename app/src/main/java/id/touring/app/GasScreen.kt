@@ -174,18 +174,26 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
                     val to = dest.split(",").mapNotNull { n -> n.toDoubleOrNull() }
                     if (route.isNotEmpty() && to.size == 2) go { GeoPoint(to[0], to[1]) }
                 }
-                if (Ride.state != 0) Text("Gerak ${clock(Ride.moving / 1000)} · Berhenti ${clock((secs - Ride.moving / 1000).coerceAtLeast(0))} · rata-rata " +
-                    (if (sport(Ride.type).foot) "${pace(Ride.moving, Ride.km)} /km" else "${if (Ride.moving > 0) (Ride.km * 3_600_000 / Ride.moving).toInt() else 0} km/jam") +
-                    (if (sport(Ride.type) != Sport.Touring) " · naik ${Ride.climb.gain?.toInt() ?: 0} m" else "") +
-                    (if (running) if (Ride.gps()) " · GPS OK" else " · mencari GPS" else ""), style = MaterialTheme.typography.labelLarge)
+                if (Ride.state != 0) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                    val foot = sport(Ride.type).foot
+                    listOfNotNull("Gerak" to clock(Ride.moving / 1000), "Berhenti" to clock((secs - Ride.moving / 1000).coerceAtLeast(0)),
+                        "Rata-rata" to if (foot) "${pace(Ride.moving, Ride.km)} /km" else "${if (Ride.moving > 0) (Ride.km * 3_600_000 / Ride.moving).toInt() else 0} km/jam",
+                        if (sport(Ride.type) != Sport.Touring) "Naik" to "${Ride.climb.gain?.toInt() ?: 0} m" else null).forEach { (label, value) ->
+                        Column(Modifier.weight(1f)) {
+                            Text(label, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1)
+                            Text(value, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                        }
+                    }
+                }
+                if (running && !Ride.gps()) Text("Mencari GPS…", Modifier.padding(horizontal = 4.dp), color = scheme.error, style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(Modifier.weight(1.2f).height(144.dp), shape = ControlShape, color = scheme.primaryContainer.copy(alpha = .8f)) {
+                    Surface(Modifier.weight(1.2f).height(128.dp), shape = ControlShape, color = scheme.primaryContainer.copy(alpha = .8f)) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
                             Text(if (!sport(Ride.type).foot) "${Ride.speed}" else if (Ride.mps >= GpsFilter.RUN_STILL) pace((1_000_000 / Ride.mps).toLong(), 1.0) else "--:--", style = MaterialTheme.typography.displayLargeEmphasized, maxLines = 1)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(if (sport(Ride.type).foot) "min/km · ${Ride.speed} km/jam" else "km/jam", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                             }
-                            LinearWavyProgressIndicator(progress = { speed }, modifier = Modifier.fillMaxWidth())
+                            LinearProgressIndicator(progress = { speed }, modifier = Modifier.fillMaxWidth())
                         }
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -196,7 +204,7 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
                 if (left != null && total > 0) Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Sisa %.1f km".format(left), style = MaterialTheme.typography.titleSmall)
-                    LinearWavyProgressIndicator(progress = { (1 - left / total).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.weight(1f))
+                    LinearProgressIndicator(progress = { (1 - left / total).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.weight(1f))
                 }
                 val h = 56.dp
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -234,7 +242,7 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
 }
 
 @Composable private fun Stat(value: String, label: String) =
-    Surface(Modifier.fillMaxWidth().height(68.dp), shape = ControlShape, color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .6f)) {
+    Surface(Modifier.fillMaxWidth().height(60.dp), shape = ControlShape, color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .6f)) {
         Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.Center) {
             Text(value, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1)
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -57,11 +57,20 @@ private fun share(c: Context, text: String) =
 @Composable fun Page(title: String, subtitle: String, back: (() -> Unit)? = null, content: LazyListScope.() -> Unit) {
     val bg = MaterialTheme.colorScheme.surfaceContainer
     val glass = rememberBackdrop()
+    val enter = remember { androidx.compose.animation.core.Animatable(0f) }
+    val boot = remember { !Splash.ready } // blur hanya saat app baru dibuka
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.withTimeoutOrNull(1000) { while (!Splash.ready) kotlinx.coroutines.delay(16) }
+        enter.animateTo(1f, androidx.compose.animation.core.tween(if (boot) 620 else 520, if (boot) 240 else 120, androidx.compose.animation.core.FastOutSlowInEasing))
+    }
     Scaffold(
         containerColor = bg,
         topBar = { Header(title, subtitle, Modifier.glass(glass, HeaderShape, bg.copy(alpha = .7f)), back) },
     ) { pad ->
-        LazyColumn(Modifier.fillMaxSize().source(glass).background(bg), contentPadding = PaddingValues(
+        LazyColumn(Modifier.fillMaxSize().graphicsLayer { alpha = enter.value; translationY = (1 - enter.value) * 40.dp.toPx()
+            val soft = (1 - enter.value) * 14.dp.toPx()
+            renderEffect = if (boot && android.os.Build.VERSION.SDK_INT >= 31 && soft > .5f) androidx.compose.ui.graphics.BlurEffect(soft, soft) else null
+        }.source(glass).background(bg), contentPadding = PaddingValues(
             start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 112.dp), content = content)
     }
 }
@@ -150,8 +159,8 @@ private fun share(c: Context, text: String) =
             }
             if (view == 0) itemsIndexed(shown, key = { _, t -> t.date }) { i, t ->
                 SegmentedListItem(
-                    onClick = { open(t) }, shapes = ListItemDefaults.segmentedShapes(i, shown.size),
-                    modifier = Modifier.animateItem().padding(bottom = ListItemDefaults.SegmentedGap),
+                    onClick = { Splash.from = "h"; open(t) }, shapes = ListItemDefaults.segmentedShapes(i, shown.size),
+                    modifier = Modifier.animateItem().shared("h${t.date}").padding(bottom = ListItemDefaults.SegmentedGap),
                     leadingContent = { ShapeIcon(MaterialShapes.Cookie9Sided.toShape(), 56) { Trace(t.pts, Modifier.size(36.dp)) } },
                     supportingContent = { Text("${title(t, vehicles) + if (sport(t.type).foot) " ${pace(runMs(t), t.km)}/km" else ""}${if (t.imported) " · ${sourceName(t)}" else ""} · ${date(t.date)} · ${clock(t.sec)}") },
                 ) { Text((if (t.title.isBlank()) "" else "${t.title} · ") + "%.1f km".format(t.km), Modifier.shared("km${t.date}"), style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1) }
@@ -231,7 +240,7 @@ private fun share(c: Context, text: String) =
                 Chart("Pace per jarak (atas = cepat)", series, true) { "${mmss(it.toLong())} /km" }
                 laps.forEachIndexed { i, ms -> Row(Modifier.fillMaxWidth()) {
                     Text("Km ${i + 1}", Modifier.weight(1f)); Text(mmss(ms) + if (ms == laps.min()) " · tercepat" else "") }
-                    LinearWavyProgressIndicator(progress = { (laps.min().toFloat() / ms.coerceAtLeast(1)).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth()) }
+                    LinearProgressIndicator(progress = { (laps.min().toFloat() / ms.coerceAtLeast(1)).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth()) }
             } else Chart("Kecepatan per jarak", series.map { (km, v) -> km to v?.let { 3_600_000 / it } }, false) { "${it.toInt()} km/jam" }
             t.gain?.let { Text("Tanjakan ${it.toInt()} m") }
             Chart("Elevasi", t.log.map { it.km to it.alt }, false) { "${it.toInt()} m" }
