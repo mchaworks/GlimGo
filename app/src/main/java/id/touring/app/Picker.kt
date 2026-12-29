@@ -29,7 +29,7 @@ val Sport.icon get() = when (this) {
 @Composable fun Header(title: String, subtitle: String?, modifier: Modifier = Modifier, back: (() -> Unit)? = null) =
     Row(modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        if (back == null) Logo(44.dp)
+        if (back == null) Logo(36.dp)
         else FilledIconButton(onClick = back, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(56.dp),
             colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 contentColor = MaterialTheme.colorScheme.onSurface)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Kembali") }
