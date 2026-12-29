@@ -94,7 +94,7 @@ import kotlin.math.roundToInt
                 LinearWavyProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
             }
             // satu bentuk yang menetap dan morph; disembunyikan kalau ruangnya dibutuhkan
-            AnimatedVisibility(!keyboard && !(maxHeight < 880.dp && pages[step] == 3),
+            AnimatedVisibility(!keyboard && !(this@BoxWithConstraints.maxHeight < 880.dp && pages[step] == 3),
                 enter = expandVertically(tween(400, easing = Smooth)) + fadeIn(tween(300, 100)),
                 exit = shrinkVertically(tween(400, easing = Smooth)) + fadeOut(tween(150))) {
                 Box(Modifier.padding(start = 24.dp, top = 8.dp)) {
@@ -224,11 +224,7 @@ import kotlin.math.roundToInt
 @Composable private fun Gauge(label: String, modifier: Modifier, value: Float, range: ClosedFloatingPointRange<Float>, set: (Float) -> Unit) {
     Column(modifier.fillMaxWidth()) {
         Text(label, style = MaterialTheme.typography.titleLargeEmphasized)
-        // slider M3 Expressive ukuran M: rel 40 dp, sudut 12 dp, gagang batang 52 dp
-        val touch = remember { MutableInteractionSource() }
-        Slider(value = value, onValueChange = set, valueRange = range, interactionSource = touch,
-            thumb = { SliderDefaults.Thumb(touch, thumbSize = DpSize(4.dp, 52.dp)) },
-            track = { SliderDefaults.Track(sliderState = it, trackCornerSize = 12.dp, modifier = Modifier.height(40.dp)) })
+        Slider(value = value, onValueChange = set, valueRange = range)
     }
 }
 
