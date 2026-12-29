@@ -1,5 +1,6 @@
 package glim.toursport.app
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -93,8 +94,17 @@ private fun at(t: Trip) = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefau
                     Surface(onClick = { open(t) }, modifier = Modifier.fillMaxSize().maskClip(PanelShape), color = MaterialTheme.colorScheme.tertiaryContainer) {
                         Box {
                             RouteMap(t.pts, Modifier.fillMaxSize())
-                            Surface(Modifier.align(Alignment.BottomStart).padding(12.dp), shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer) {
-                                Text("%.1f km".format(t.km), Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1)
+                            // label km hanya muncul saat kartunya sudah penuh
+                            val info = carouselItemDrawInfo
+                            val full by remember(info) { derivedStateOf { info.maxSize > 0f && info.size >= info.maxSize * .9f } }
+                            Box(Modifier.align(Alignment.BottomStart).graphicsLayer { translationX = info.maskRect.left }.padding(12.dp)) {
+                                androidx.compose.animation.AnimatedVisibility(full,
+                                    enter = androidx.compose.animation.EnterTransition.None,
+                                    exit = androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(190)) { 1 }) {
+                                    Surface(Modifier.blurReplace(this), shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer) {
+                                        Text("%.1f km".format(t.km), Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1)
+                                    }
+                                }
                             }
                         }
                     }
@@ -180,15 +190,15 @@ private fun at(t: Trip) = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefau
 }
 
 /** Kartu kendaraan di Garasi, lengkap dengan sisa jarak tangki. */
-@Composable fun VehicleCard(v: Vehicle, trips: List<Trip>, main: Boolean, click: () -> Unit) {
+@Composable fun VehicleCard(v: Vehicle, trips: List<Trip>, main: Boolean, card: Modifier, icon: Modifier, click: () -> Unit) {
     val own = trips.filter { it.type == 0 && it.vehicleId == v.id }
     val full = v.tank * v.kmpl
     val left = remaining(v, trips)
-    Surface(onClick = click, modifier = Modifier.shared("v${v.id}").fillMaxWidth().padding(bottom = 12.dp), shape = PanelShape,
+    Surface(onClick = click, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).then(card), shape = PanelShape,
         color = if (v.car) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.tertiaryContainer) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Box(Modifier.shared("vi${v.id}")) { ShapeIcon(MaterialShapes.Cookie9Sided.toShape(), 64, MaterialTheme.colorScheme.surface) {
+                Box(icon) { ShapeIcon(MaterialShapes.Cookie9Sided.toShape(), 64, MaterialTheme.colorScheme.surface) {
                     Icon(if (v.car) Icons.Rounded.DirectionsCar else Icons.Rounded.TwoWheeler, null, Modifier.size(32.dp)) } }
                 Column(Modifier.weight(1f)) {
                     Text(v.name, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1)

@@ -62,7 +62,7 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
         }
     }
     LaunchedEffect(Unit) { while (true) { delay(1000); tick++; Ride.stale() } }
-    DisposableEffect(running) { view.keepScreenOn = running; onDispose { view.keepScreenOn = false } }
+    DisposableEffect(running) { view.keepScreenOn = running && view.context.getSharedPreferences("user", 0).getBoolean("awake", true); onDispose { view.keepScreenOn = false } }
     fun go(find: () -> GeoPoint?) {
         val from = Ride.here ?: return say("Posisi belum dapat. Tekan Mulai di tempat terbuka.")
         busy = true

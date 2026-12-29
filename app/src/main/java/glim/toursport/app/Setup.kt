@@ -76,15 +76,10 @@ import kotlin.math.roundToInt
         val short = maxHeight < 700.dp
         val gap = if (short) 8.dp else 12.dp
         Column(Modifier.fillMaxSize().padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(gap)) {
-            // tinggi kepala tetap: tombol Lewati hilang tanpa menggeser apa pun
             Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.height(48.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .1f), androidx.compose.foundation.shape.CircleShape).padding(start = 12.dp, end = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Logo(36.dp, Modifier.glide("logo").clickable { taps++ })
-                    Text("GlimGo", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.headlineSmallEmphasized, color = MaterialTheme.colorScheme.primary)
-                }
-                Spacer(Modifier.weight(1f))
-                AnimatedVisibility(step < pages.lastIndex || pages[step] == 4, enter = fadeIn(tween(300)), exit = fadeOut(tween(200))) {
-                    TextButton(onClick = ::advance, shapes = ButtonDefaults.shapes()) { Text("Lewati") }
+                    Text("GlimGo", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.headlineSmallEmphasized, color = MaterialTheme.colorScheme.onSurface)
                 }
             }
             Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -149,7 +144,7 @@ import kotlin.math.roundToInt
                 }
             }
             // kaki selalu di posisi yang sama; tombol kembali tumbuh tanpa terpotong
-            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(backSlot).height(64.dp)) {
                     if (backSlot > 0.dp) OutlinedIconButton(onClick = { if (step > 0) step-- }, shapes = IconButtonDefaults.shapes(),
                         border = BorderStroke(2.dp, MaterialTheme.colorScheme.onSurface),
@@ -160,11 +155,19 @@ import kotlin.math.roundToInt
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Kembali", tint = MaterialTheme.colorScheme.onSurface)
                     }
                 }
+                // Lewati: tombol kecil di kiri Lanjut; melebar dan menyusut halus
+                AnimatedVisibility(step < pages.lastIndex || pages[step] == 4,
+                    enter = expandHorizontally(tween(400, easing = Smooth)) + fadeIn(tween(300, 100)),
+                    exit = shrinkHorizontally(tween(400, easing = Smooth)) + fadeOut(tween(150))) {
+                    FilledTonalButton(onClick = ::advance, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(horizontal = 16.dp),
+                        modifier = Modifier.padding(end = 8.dp).heightIn(48.dp)) { Text("Lewati", maxLines = 1) }
+                }
                 Button(onClick = ::next, shapes = ButtonDefaults.shapesFor(ButtonDefaults.MediumContainerHeight), enabled = ready,
+                    contentPadding = PaddingValues(horizontal = 16.dp),
                     modifier = Modifier.glide("cta").weight(1f).height(64.dp)) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowForward, null)
                     AnimatedContent(step < pages.lastIndex, transitionSpec = { replaceSpec() }, label = "cta") { more ->
-                        Text(if (more) "Lanjut" else "Selesai", Modifier.blurReplace(this).padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
+                        Text(if (more) "Lanjut" else "Selesai", Modifier.blurReplace(this).padding(start = 12.dp), style = MaterialTheme.typography.titleLarge, maxLines = 1)
                     }
                 }
             }

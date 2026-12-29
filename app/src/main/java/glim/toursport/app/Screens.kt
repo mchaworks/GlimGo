@@ -8,6 +8,16 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import android.content.*
+import androidx.compose.ui.platform.LocalConfiguration
+import java.text.SimpleDateFormat
+import java.util.Locale
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,6 +34,8 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.Icons
@@ -69,10 +81,10 @@ private fun share(c: Context, text: String) =
 }
 
 /** Halaman satu layar tanpa gulir. Hanya kalau layarnya pendek sekali (mis. lanskap) baru bisa digulir. */
-@Composable fun FixedPage(title: String, subtitle: String, content: @Composable ColumnScope.(Dp) -> Unit) {
+@Composable fun FixedPage(title: String, subtitle: String, action: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.(Dp) -> Unit) {
     val bg = MaterialTheme.colorScheme.surfaceContainer
     Column(Modifier.fillMaxSize().background(bg)) {
-        Header(title, subtitle)
+        Header(title, subtitle, action = action)
         // ruang bawah untuk bar navigasi yang melayang
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 92.dp).pageEnter(true)) {
             val height = maxHeight
@@ -95,7 +107,7 @@ private fun share(c: Context, text: String) =
     }
 }
 
-@Composable fun Feed(prefs: SharedPreferences, trips: List<Trip>, open: (Trip) -> Unit, ride: () -> Unit, sync: @Composable () -> Unit) {
+@Composable fun Feed(prefs: SharedPreferences, trips: List<Trip>, open: (Trip) -> Unit, ride: () -> Unit, settings: () -> Unit, sync: @Composable () -> Unit) {
     val now = System.currentTimeMillis()
     val context = androidx.compose.ui.platform.LocalContext.current
     Vehicles.migrate(context, prefs)
@@ -105,7 +117,11 @@ private fun share(c: Context, text: String) =
     val week = remember(trips, today) { trips.filter { day(it) > today.minusDays(7) && day(it) <= today } }
     val hello = when (LocalTime.now().hour) { in 4..10 -> "Pagi"; in 11..14 -> "Siang"; in 15..17 -> "Sore"; else -> "Malam" }
 
-    FixedPage(listOf(hello, prefs.getString("name", "")!!).filter { it.isNotBlank() }.joinToString(", "), trips.maxByOrNull { it.date }?.let { "Terakhir: ${title(it, vehicles)}, ${"%.1f".format(it.km)} km" } ?: "Siap bergerak?") { height ->
+    FixedPage(listOf(hello, prefs.getString("name", "")!!).filter { it.isNotBlank() }.joinToString(", "), trips.maxByOrNull { it.date }?.let { "Terakhir: ${title(it, vehicles)}, ${"%.1f".format(it.km)} km" } ?: "Siap bergerak?", action = {
+        FilledIconButton(onClick = settings, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(56.dp),
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurface)) { Icon(Icons.Rounded.Settings, "Setelan") }
+    }) { height ->
         val tight = height < 600.dp
         val days = (6 downTo 0).map { today.minusDays(it.toLong()) }
         val route = trips.filter { it.pts.size > 1 }.maxByOrNull { it.date }
@@ -139,101 +155,189 @@ private fun share(c: Context, text: String) =
     }
 }
 
+/** Masuk berurutan: naik + memudar, tiap bagian telat 70 ms. */
+@Composable fun Modifier.rise(i: Int): Modifier {
+    val p = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { p.animateTo(1f, tween(460, 80 + i * 70, FastOutSlowInEasing)) }
+    return graphicsLayer { alpha = p.value; translationY = (1f - p.value) * 36.dp.toPx() }
+}
+
+@Composable private fun Stat(icon: ImageVector, value: String, unit: String, label: String, color: Color, modifier: Modifier) {
+    Surface(modifier, shape = PanelShape, color = color) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(icon, null)
+            Row {
+                Text(value, Modifier.alignByBaseline(), style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1, softWrap = false)
+                Text(unit, Modifier.alignByBaseline(), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            }
+            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        }
+    }
+}
+
+@Composable private fun Item(icon: ImageVector, title: String, sub: String, first: Boolean = false, last: Boolean = false,
+    actions: @Composable RowScope.() -> Unit = {}, body: (@Composable ColumnScope.() -> Unit)? = null) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val top = if (first) 24.dp else 6.dp; val low = if (last) 24.dp else 6.dp
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(top, top, low, low), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+        Column {
+            Row(Modifier.clickable(enabled = body != null) { open = !open }.padding(horizontal = 18.dp, vertical = 12.dp).heightIn(min = 44.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Icon(icon, null)
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
+                    Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                actions()
+                if (body != null) {
+                    val turn by animateFloatAsState(if (open) 180f else 0f, label = "open")
+                    Icon(Icons.Rounded.KeyboardArrowDown, if (open) "Tutup" else "Buka", Modifier.graphicsLayer { rotationZ = turn })
+                }
+            }
+            if (body != null) AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = body)
+            }
+        }
+    }
+}
+
 @Composable fun Detail(t: Trip, close: () -> Unit, edit: (Trip) -> Boolean, delete: () -> Unit) {
     var form by rememberSaveable { mutableStateOf(false) }
-    val c = LocalContext.current
+    var full by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var sharing by rememberSaveable { mutableStateOf(false) }
-    BackHandler(onBack = close)
+    val c = LocalContext.current
+    val s = MaterialTheme.colorScheme
+    BackHandler { if (full) full = false else close() }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { uri ->
         if (uri != null) runCatching { c.contentResolver.openOutputStream(uri)!!.use { it.write(gpx(t).toByteArray()) } }
             .onFailure { Toast.makeText(c, "Gagal menyimpan GPX", Toast.LENGTH_LONG).show() }
     }
-    androidx.compose.animation.AnimatedVisibility(sharing, Modifier.zIndex(1f), enter = androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.slideOutVertically { it } + androidx.compose.animation.fadeOut()) { Surface { ShareScreen(t) { sharing = false } } }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        Box(Modifier.fillMaxWidth().weight(1f)) {
-            val back = rememberBackdrop()
-            Map(line = t.pts, fit = t.pts, modifier = Modifier.fillMaxSize(), backdrop = back)
-            Header(t.title.ifBlank { title(t, Vehicles.load(LocalContext.current)) }, date(t.date), Modifier.glass(back, HeaderShape), close)
-        }
-        Column(Modifier.weight(1.4f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("%.1f km".format(t.km), Modifier.shared("km${t.date}"), style = MaterialTheme.typography.displayLargeEmphasized)
-            if (t.title.isNotBlank()) Text(t.title, style = MaterialTheme.typography.headlineSmallEmphasized)
-            if (t.desc.isNotBlank()) Text(t.desc)
-            Text(date(t.date) + if (t.isPublic) " · Publik" else " · Pribadi")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Tile(Icons.Rounded.Schedule, clock(t.sec), "durasi", Modifier.weight(1f))
-                Tile(Icons.Rounded.Speed, if (sport(t.type).foot) pace(runMs(t), t.km) else "${average(t)}", if (!sport(t.type).foot) "rata-rata" else if (knownMoving(t) != null) "pace gerak" else "pace durasi", Modifier.weight(1f))
-                if (sport(t.type).foot) Tile(Icons.Rounded.Bolt, splits(t.log).minOrNull()?.let { mmss(it) } ?: "--:--", "KM tercepat", Modifier.weight(1f))
-                else Tile(Icons.Rounded.Bolt, "${t.top}", "tertinggi", Modifier.weight(1f))
-            }
-            val movingSec = (if (sport(t.type).foot) runMs(t) else t.moving) / 1000
-            if (t.moving >= 0) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Tile(Icons.Rounded.PlayArrow, clock(movingSec), "bergerak", Modifier.weight(1f))
-                Tile(Icons.Rounded.Pause, clock((t.sec - movingSec).coerceAtLeast(0)), "berhenti", Modifier.weight(1f))
-            }
-            val still = if (sport(t.type).foot) GpsFilter.RUN_STILL else GpsFilter.STILL
-            if (t.type == 0) Vehicles.load(LocalContext.current).find { it.id == t.vehicleId }?.let { x ->
-                Text("Kendaraan: ${x.name}" + (fuelText(t.km, x)?.let { "\nPerkiraan BBM: $it" } ?: ""))
-            }
-            if (t.imported) Text("Diimpor dari ${sourceName(t)} lewat Health Connect")
-            t.hr?.let { Text("Detak jantung rata-rata $it bpm") }
-            if (sport(t.type).foot) {
-                val started = t.log.firstOrNull()?.time?.takeIf { it > 0 }
-                val elapsed = if (t.imported) t.sec * 1000 else started?.let { t.date - it }
-                Text("Pace rata-rata (bergerak): " + (knownMoving(t)?.let { "${pace(it, t.km)} /km" + if (t.imported) " (perkiraan dari rute)" else "" } ?: "waktu bergerak tidak tersedia"))
-                Text(if (elapsed != null) "Pace rata-rata (waktu berlalu): ${pace(elapsed, t.km)} /km" else "Pace dari durasi rekaman: ${pace(t.sec * 1000, t.km)} /km")
-                if (t.imported && t.log.isNotEmpty()) Text("Split, grafik, dan rolling dihitung dari titik rute")
-            }
-            if (t.imported) when (t.routeState) {
-                "izin", "" -> if (t.pts.isEmpty()) RouteButton(t, edit)
-                "tidak lengkap" -> Text("Rute tidak lengkap; jarak tetap mengikuti data sumber")
-                "tidak ada" -> Text("Sumber tidak menyediakan rute")
-                "kosong" -> Text("Rute dari sumber kosong")
-            }
-            val series = remember(t.log) { paceSeries(t.log, still) }
-            if (sport(t.type).foot) {
-                val laps = remember(t.log) { splits(t.log) }
-                val best = remember(t.log) { bestRolling(t.log) }
-                Text("Rolling 1 km terbaik: " + (best?.let { "${mmss(it)} /km" } ?: "data belum cukup"))
-                Chart("Pace per jarak (atas = cepat)", series, true) { "${mmss(it.toLong())} /km" }
-                laps.forEachIndexed { i, ms -> Row(Modifier.fillMaxWidth()) {
-                    Text("Km ${i + 1}", Modifier.weight(1f)); Text(mmss(ms) + if (ms == laps.min()) " · tercepat" else "") }
-                    LinearProgressIndicator(progress = { (laps.min().toFloat() / ms.coerceAtLeast(1)).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth()) }
-            } else Chart("Kecepatan per jarak", series.map { (km, v) -> km to v?.let { 3_600_000 / it } }, false) { "${it.toInt()} km/jam" }
-            t.gain?.let { Text("Tanjakan ${it.toInt()} m") }
-            Chart("Elevasi", t.log.map { it.km to it.alt }, false) { "${it.toInt()} m" }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { form = true }, shapes = ButtonDefaults.shapes()) { Text("Ubah") }
-                OutlinedButton(onClick = { if (!shareGpx(c, t)) Toast.makeText(c, "Gagal membagikan GPX", Toast.LENGTH_LONG).show() }, shapes = ButtonDefaults.shapes()) { Text("Bagikan GPX") }
-                OutlinedButton(onClick = { save.launch(gpxName(t)) }, shapes = ButtonDefaults.shapes()) { Text("Simpan GPX") }
-            }
-            if (form) EditTrip(t, { form = false }, edit)
-            Box {
-                SplitButtonLayout(
-                    leadingButton = {
-                        SplitButtonDefaults.LeadingButton(onClick = { sharing = true }) {
-                            Icon(Icons.Rounded.Share, null, Modifier.size(SplitButtonDefaults.LeadingIconSize))
-                            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                            Text("Bagikan")
+    val vehicles = remember { Vehicles.load(c) }
+    val foot = sport(t.type).foot
+    val draw = remember(t.date) { Animatable(0f) }
+    LaunchedEffect(t.date) { draw.animateTo(1f, tween(1100, 350, FastOutSlowInEasing)) }
+    val line = if (t.pts.size < 2) t.pts else t.pts.take((draw.value * t.pts.size).toInt().coerceAtLeast(1))
+    val dense = LocalDensity.current
+    AnimatedVisibility(sharing, Modifier.zIndex(2f), enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) { Surface { ShareScreen(t) { sharing = false } } }
+    Box(Modifier.fillMaxSize().background(s.surface)) {
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                Box(Modifier.fillMaxWidth().height(300.dp).clip(HeaderShape)) {
+                    Map(line = line, fit = t.pts, modifier = Modifier.fillMaxSize(),
+                        top = with(dense) { 72.dp.roundToPx() }, bottom = with(dense) { 52.dp.roundToPx() })
+                    Box(Modifier.matchParentSize().clickable(onClickLabel = "Perbesar peta") { full = true })
+                }
+                // kartu menimpa peta 52 dp
+                Column(Modifier.layout { m, k ->
+                    val p = m.measure(k); val up = 52.dp.roundToPx()
+                    layout(p.width, p.height - up) { p.place(0, -up) }
+                }.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(Modifier.fillMaxWidth().rise(0), shape = RoundedCornerShape(36.dp), color = s.primaryContainer) {
+                        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Surface(shape = CircleShape, color = s.tertiaryContainer) {
+                                Text(title(t, vehicles), Modifier.padding(horizontal = 14.dp, vertical = 5.dp), style = MaterialTheme.typography.labelLargeEmphasized)
+                            }
+                            Row(Modifier.shared("km${t.date}")) {
+                                Text("%.1f".format(t.km * draw.value), Modifier.alignByBaseline(), style = MaterialTheme.typography.displayLargeEmphasized)
+                                Text(" km", Modifier.alignByBaseline(), style = MaterialTheme.typography.headlineSmallEmphasized)
+                            }
+                            if (t.title.isNotBlank()) Text(t.title, style = MaterialTheme.typography.headlineSmallEmphasized)
+                            if (t.desc.isNotBlank()) Text(t.desc)
+                            Text(SimpleDateFormat("d MMM yyyy, HH.mm", Locale("id", "ID")).format(Date(t.date)) + if (t.isPublic) " · Publik" else " · Pribadi")
                         }
-                    },
-                    trailingButton = {
-                        SplitButtonDefaults.TrailingButton(checked = menu, onCheckedChange = { menu = it }) {
-                            val turn by animateFloatAsState(if (menu) 180f else 0f, label = "turn")
-                            Icon(Icons.Rounded.KeyboardArrowDown, "Lainnya",
-                                Modifier.size(SplitButtonDefaults.TrailingIconSize).graphicsLayer { rotationZ = turn })
+                    }
+                    Row(Modifier.rise(1), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Stat(Icons.Rounded.Schedule, clock(t.sec), "", "Durasi", s.secondaryContainer, Modifier.weight(1f))
+                        Stat(Icons.Rounded.Speed, if (foot) pace(runMs(t), t.km) else "${average(t)}", if (foot) " /km" else " km/j",
+                            if (!foot) "Rata-rata" else if (knownMoving(t) != null) "Pace gerak" else "Pace durasi", s.tertiaryContainer, Modifier.weight(1f))
+                        Stat(Icons.Rounded.Bolt, if (foot) splits(t.log).minOrNull()?.let { mmss(it) } ?: "--:--" else "${t.top}",
+                            if (foot) "" else " km/j", if (foot) "KM tercepat" else "Tertinggi", s.primaryContainer, Modifier.weight(1f))
+                    }
+                    if (t.imported && (t.routeState == "izin" || t.routeState == "") && t.pts.isEmpty()) RouteButton(t, edit)
+                    Column(Modifier.rise(2), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val still = if (foot) GpsFilter.RUN_STILL else GpsFilter.STILL
+                        val series = remember(t.log) { paceSeries(t.log, still) }
+                        val paced = series.count { it.second != null } > 1
+                        val high = t.log.count { it.alt != null } > 1
+                        Item(Icons.Rounded.BarChart, if (foot) "Pace per jarak" else "Kecepatan per jarak", if (paced) "Ketuk untuk grafik" else "Belum ada data", first = true,
+                            body = if (!paced) null else ({
+                                if (foot) {
+                                    Chart("Pace (atas = cepat)", series, true) { "${mmss(it.toLong())} /km" }
+                                    Text("Rolling 1 km terbaik: " + (bestRolling(t.log)?.let { "${mmss(it)} /km" } ?: "data belum cukup"))
+                                    val laps = splits(t.log)
+                                    laps.forEachIndexed { i, ms ->
+                                        Row(Modifier.fillMaxWidth()) { Text("Km ${i + 1}", Modifier.weight(1f)); Text(mmss(ms) + if (ms == laps.min()) " · tercepat" else "") }
+                                        LinearProgressIndicator(progress = { (laps.min().toFloat() / ms.coerceAtLeast(1)).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                                    }
+                                } else Chart("Kecepatan", series.map { (km, v) -> km to v?.let { 3_600_000 / it } }, false) { "${it.toInt()} km/jam" }
+                            }))
+                        Item(Icons.Rounded.Terrain, "Elevasi", t.gain?.let { "Tanjakan ${it.toInt()} m" } ?: if (high) "Ketuk untuk grafik" else "Belum ada data",
+                            body = if (!high) null else ({ Chart("Elevasi", t.log.map { it.km to it.alt }, false) { "${it.toInt()} m" } }))
+                        val moving = (if (foot) runMs(t) else t.moving) / 1000
+                        val notes = buildList {
+                            if (t.moving >= 0) add("Bergerak ${clock(moving)} · berhenti ${clock((t.sec - moving).coerceAtLeast(0))}")
+                            if (t.type == 0) vehicles.find { it.id == t.vehicleId }?.let { x ->
+                                add("Kendaraan: ${x.name}"); fuelText(t.km, x)?.let { add("Perkiraan BBM: $it") }
+                            }
+                            t.hr?.let { add("Detak jantung rata-rata $it bpm") }
+                            if (foot) {
+                                add("Pace bergerak: " + (knownMoving(t)?.let { "${pace(it, t.km)} /km" + if (t.imported) " (perkiraan dari rute)" else "" } ?: "tidak tersedia"))
+                                val started = t.log.firstOrNull()?.time?.takeIf { it > 0 }
+                                val elapsed = if (t.imported) t.sec * 1000 else started?.let { t.date - it }
+                                add(if (elapsed != null) "Pace waktu berlalu: ${pace(elapsed, t.km)} /km" else "Pace durasi rekaman: ${pace(t.sec * 1000, t.km)} /km")
+                            }
+                            if (t.imported) {
+                                add("Diimpor dari ${sourceName(t)} lewat Health Connect")
+                                if (t.log.isNotEmpty()) add("Split, grafik, dan rolling dihitung dari titik rute")
+                                when (t.routeState) {
+                                    "tidak lengkap" -> add("Rute tidak lengkap; jarak tetap mengikuti data sumber")
+                                    "tidak ada" -> add("Sumber tidak menyediakan rute")
+                                    "kosong" -> add("Rute dari sumber kosong")
+                                }
+                            }
                         }
-                    },
-                )
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Hapus trip") }, leadingIcon = { Icon(Icons.Rounded.Delete, null) },
-                        onClick = { menu = false; confirm = true })
+                        if (notes.isNotEmpty()) Item(Icons.Rounded.Info, "Rincian", "Waktu bergerak dan info lain", body = { notes.forEach { Text(it) } })
+                        Item(Icons.Rounded.Description, "File GPX", "Rute perjalanan ini", last = true, actions = {
+                            FilledTonalIconButton(onClick = { if (!shareGpx(c, t)) Toast.makeText(c, "Gagal membagikan GPX", Toast.LENGTH_LONG).show() }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Rounded.IosShare, "Bagikan GPX") }
+                            FilledTonalIconButton(onClick = { save.launch(gpxName(t)) }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Download, "Simpan GPX") }
+                        })
+                    }
+                    Spacer(Modifier.height(8.dp))
                 }
             }
+            Row(Modifier.rise(3).navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    SplitButtonLayout(
+                        leadingButton = {
+                            SplitButtonDefaults.LeadingButton(onClick = { sharing = true }, modifier = Modifier.width((LocalConfiguration.current.screenWidthDp - 156).dp).height(56.dp)) {
+                                Icon(Icons.Rounded.IosShare, null); Spacer(Modifier.width(8.dp))
+                                Text("Bagikan", style = MaterialTheme.typography.titleMediumEmphasized)
+                            }
+                        },
+                        trailingButton = {
+                            SplitButtonDefaults.TrailingButton(checked = menu, onCheckedChange = { menu = it }, modifier = Modifier.height(56.dp)) {
+                                val turn by animateFloatAsState(if (menu) 180f else 0f, label = "turn")
+                                Icon(Icons.Rounded.KeyboardArrowDown, "Lainnya", Modifier.graphicsLayer { rotationZ = turn })
+                            }
+                        },
+                    )
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Hapus trip") }, leadingIcon = { Icon(Icons.Rounded.Delete, null) }, onClick = { menu = false; confirm = true })
+                    }
+                }
+                FilledTonalIconButton(onClick = { form = true }, modifier = Modifier.size(56.dp), shapes = IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Edit, "Ubah") }
+            }
+        }
+        AnimatedVisibility(full, enter = fadeIn() + scaleIn(initialScale = .92f), exit = fadeOut() + scaleOut(targetScale = .92f)) {
+            Map(line = t.pts, fit = t.pts, controls = true, modifier = Modifier.fillMaxSize())
+        }
+        FilledTonalIconButton(onClick = { if (full) full = false else close() }, modifier = Modifier.statusBarsPadding().padding(16.dp).size(52.dp), shapes = IconButtonDefaults.shapes()) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Kembali")
         }
     }
+    if (form) EditTrip(t, { form = false }, edit)
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         icon = { Icon(Icons.Rounded.Delete, null) },
@@ -252,13 +356,30 @@ private fun share(c: Context, text: String) =
     var main by remember { mutableStateOf(Vehicles.default(c)?.id) }
     fun put(v: Vehicle) { Vehicles.put(c, v); list = Vehicles.load(c) }
     androidx.activity.compose.BackHandler(sel.isNotEmpty()) { sel = "" }
-    var moved by remember { mutableStateOf(false) } // setelah kartu dibuka, animasi masuk halaman tidak diulang
-    // sama seperti riwayat -> detail trip: sharedBounds dari kartu ke halaman
-    androidx.compose.animation.SharedTransitionLayout { androidx.compose.animation.AnimatedContent(sel, label = "vehicle") { id ->
-    CompositionLocalProvider(LocalShared provides this@SharedTransitionLayout, LocalVisibility provides this@AnimatedContent) {
-    val v = list.find { it.id == id && !it.deleted }
-    Box(if (v != null) Modifier.shared("v${v.id}") else Modifier) {
-    Page(v?.name ?: "Garasi", v?.let { if (it.car) "Mobil" else "Motor" } ?: "Motor dan mobilmu", if (v == null) null else ({ sel = "" }), !moved) {
+    // daftar tetap tergambar di belakang (posisi gulir aman); halaman detail tumbuh dari kartunya di atas daftar
+    var shown by remember { mutableStateOf(sel) } // kendaraan yang halamannya masih tergambar
+    val open = remember { androidx.compose.animation.core.Animatable(if (sel.isEmpty()) 0f else 1f) }
+    val at = remember { Spots() }
+    var from by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var fromIcon by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var toIcon by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    val flying by remember { derivedStateOf { shown.isNotEmpty() && fromIcon != null && toIcon != null && open.value < 1f } }
+    LaunchedEffect(sel) {
+        if (sel.isNotEmpty()) {
+            shown = sel
+            open.animateTo(1f, androidx.compose.animation.core.tween(500, easing = Expand))
+        } else if (shown.isNotEmpty()) {
+            val alive = list.any { it.id == shown && !it.deleted } // yang dihapus cukup memudar
+            from = if (alive) at.rect(at.cards[shown]) else null
+            fromIcon = if (alive) at.rect(at.icons[shown]) else null
+            toIcon = at.rect(at.hero)
+            open.animateTo(0f, androidx.compose.animation.core.tween(420, easing = Expand))
+            shown = ""
+        }
+    }
+
+    @Composable fun Content(v: Vehicle?) {
+    Page(v?.name ?: "Garasi", v?.let { if (it.car) "Mobil" else "Motor" } ?: "Motor dan mobilmu", if (v == null) null else ({ sel = "" }), v == null) {
         if (v == null) {
             val active = list.filter { !it.deleted }
             if (active.isEmpty()) item {
@@ -279,14 +400,29 @@ private fun share(c: Context, text: String) =
                     TextButton(onClick = edit) { Text("Ubah profil") }
                 }
             } else {
-                items(active.size) { i -> val x = active[i]; VehicleCard(x, trips, x.id == main) { moved = true; sel = x.id } }
+                items(active.size, key = { active[it].id }) { i ->
+                    val x = active[i]
+                    VehicleCard(x, trips, x.id == main,
+                        Modifier.onGloballyPositioned { at.cards[x.id] = it },
+                        Modifier.onGloballyPositioned { at.icons[x.id] = it }.graphicsLayer { alpha = if (flying && shown == x.id) 0f else 1f },
+                    ) {
+                        if (shown.isEmpty()) {
+                            from = at.rect(at.cards[x.id]); fromIcon = at.rect(at.icons[x.id]); toIcon = null
+                            sel = x.id
+                        }
+                    }
+                }
                 item { Button(onClick = { form = Vehicle("v${System.currentTimeMillis()}", false, "") }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text("Tambah kendaraan") } }
                 item { TextButton(onClick = edit) { Text("Ubah profil") } }
             }
         } else {
             val own = trips.filter { it.type == 0 && it.vehicleId == v.id }.sortedByDescending { it.date }
             val km = own.sumOf { it.km }
-            item { VehicleHero(v, "%.1f km".format(km), "${own.size} trip · ${clock(own.sumOf { it.sec })}") }
+            item {
+                VehicleHero(v, "%.1f km".format(km), "${own.size} trip · ${clock(own.sumOf { it.sec })}",
+                    Modifier.onGloballyPositioned { at.hero = it; if (sel.isNotEmpty()) toIcon = at.rect(it) }
+                        .graphicsLayer { alpha = if (flying) 0f else 1f })
+            }
             item {
                 Tiles(listOfNotNull(Triple(Icons.Rounded.Route, "%.1f km".format(if (own.isEmpty()) 0.0 else km / own.size), "Rata-rata per trip"),
                     fuelText(km, v)?.let { Triple(Icons.Rounded.LocalGasStation, it, "BBM terpakai") },
@@ -322,7 +458,22 @@ private fun share(c: Context, text: String) =
         }
     }
     }
-    } } }
+
+    Box(Modifier.fillMaxSize().onGloballyPositioned { at.root = it }) {
+        Box(if (sel.isNotEmpty()) Modifier.clearAndSetSemantics {} else Modifier) { Content(null) }
+        list.find { it.id == shown }?.let { v ->
+            val scheme = MaterialTheme.colorScheme
+            Box(Modifier.fillMaxSize().reveal({ from }, { open.value },
+                if (v.car) scheme.secondaryContainer else scheme.tertiaryContainer, scheme.surfaceContainer)) {
+                // isi baru muncul setelah bingkai mulai membesar, dan hilang duluan saat menutup
+                Box(Modifier.graphicsLayer { alpha = ((open.value - .3f) / .7f).coerceIn(0f, 1f) }) {
+                    key(v.id) { Content(v) }
+                }
+            }
+            val a = fromIcon; val b = toIcon
+            if (flying && a != null && b != null) FlyingIcon(v.car, a, b) { open.value }
+        }
+    }
     form?.let { VehicleForm(it, trips.none { t -> t.vehicleId == it.id }, { form = null }) { new -> put(new); main = Vehicles.default(c)?.id; form = null } }
     confirm?.let { (text, run) ->
         AlertDialog(onDismissRequest = { confirm = null }, text = { Text(text) },
@@ -331,16 +482,14 @@ private fun share(c: Context, text: String) =
     }
 }
 
-/** Bagian atas detail kendaraan; ikon cookie pindah dari kartu ke tengah sambil berputar. */
-@Composable private fun VehicleHero(v: Vehicle, total: String, note: String) {
-    val turn = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(Unit) { turn.animateTo(90f, androidx.compose.animation.core.spring(dampingRatio = .65f, stiffness = 120f)) }
+/** Bagian atas detail kendaraan; [icon] menandai tempat mendarat ikon dari kartu. */
+@Composable private fun VehicleHero(v: Vehicle, total: String, note: String, icon: Modifier) {
     val scheme = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth().padding(bottom = 12.dp), shape = PanelShape, color = if (v.car) scheme.secondaryContainer else scheme.tertiaryContainer) {
         Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.shared("vi${v.id}").size(112.dp), contentAlignment = Alignment.Center) {
+            Box(icon.size(112.dp), contentAlignment = Alignment.Center) {
                 val cookie = MaterialShapes.Cookie9Sided.toShape()
-                Box(Modifier.matchParentSize().graphicsLayer { rotationZ = turn.value }.background(scheme.surface, cookie))
+                Box(Modifier.matchParentSize().graphicsLayer { rotationZ = 90f }.background(scheme.surface, cookie))
                 Icon(if (v.car) Icons.Rounded.DirectionsCar else Icons.Rounded.TwoWheeler, null, Modifier.size(56.dp), tint = scheme.onSurface)
             }
             Text(total, style = MaterialTheme.typography.displayMediumEmphasized)

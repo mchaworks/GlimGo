@@ -44,11 +44,19 @@ class MainActivity : ComponentActivity() {
             .maxByOrNull { it.refreshRate }?.let { best -> window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId } }
         Configuration.getInstance().userAgentValue = packageName
         Ride.init(this)
+        ThemeMode.mode = getSharedPreferences("user", 0).getInt("theme", 0)
         setContent {
-            val dark = isSystemInDarkTheme()
+            val system = isSystemInDarkTheme()
+            val dark = if (ThemeMode.mode == 0) system else ThemeMode.mode == 2
+            val base = androidx.compose.ui.platform.LocalConfiguration.current
+            val config = android.content.res.Configuration(base).apply {
+                uiMode = (uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                    (if (dark) android.content.res.Configuration.UI_MODE_NIGHT_YES else android.content.res.Configuration.UI_MODE_NIGHT_NO)
+            }
+            SideEffect { androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
             val colors = if (Build.VERSION.SDK_INT >= 31) { if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this) }
                 else if (dark) darkColorScheme() else expressiveLightColorScheme()
-            MaterialExpressiveTheme(colorScheme = colors, motionScheme = MotionScheme.expressive(), typography = glimTypography(), shapes = AppShapes) { Surface(Modifier.fillMaxSize()) { App() } }
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalConfiguration provides config) { MaterialExpressiveTheme(colorScheme = colors, motionScheme = MotionScheme.expressive(), typography = glimTypography(), shapes = AppShapes) { Surface(Modifier.fillMaxSize()) { App() } } }
         }
     }
 }
@@ -91,6 +99,7 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
     var tab by rememberSaveable { mutableIntStateOf(if (Ride.state != 0) 1 else 0) }
     var trips by remember { mutableStateOf(Vehicles.migrateTrips(c, prefs, Store.load(c))) }
     var open by remember { mutableStateOf<Trip?>(null) }
+    var settings by rememberSaveable { mutableStateOf(false) }
     val motion = MaterialTheme.motionScheme
     val riding = tab == 1 && Ride.state == 1 // mode berkendara: navigasi disembunyikan
     val back = rememberBackdrop()
@@ -103,7 +112,7 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
             when (t) {
                 0, 3 -> SharedTransitionLayout { AnimatedContent(open, label = "trip", contentKey = { it?.date }) { trip -> CompositionLocalProvider(LocalShared provides this@SharedTransitionLayout, LocalVisibility provides this@AnimatedContent) {
                     if (trip == null && t == 3) HistoryPage(trips) { open = it }
-                    else if (trip == null) Feed(prefs, trips, { open = it }, { tab = 1 }) {
+                    else if (trip == null) Feed(prefs, trips, { open = it }, { tab = 1 }, { settings = true }) {
                         Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                             HealthSync(trips) { next ->
                                 Store.save(c, next).also { ok -> if (ok) trips = next }
@@ -145,6 +154,11 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
                     }
                 }
             }
+        }
+        AnimatedVisibility(settings, enter = slideInHorizontally { it } + fadeIn(), exit = slideOutHorizontally { it } + fadeOut()) {
+            SettingsScreen(prefs, trips, { next -> Store.save(c, next).also { ok -> if (ok) trips = next } },
+                { trips = Vehicles.migrateTrips(c, prefs, Store.load(c)) }, { settings = false; edit() },
+                { settings = false; tab = 2 }) { settings = false }
         }
     }
 }

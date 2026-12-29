@@ -26,17 +26,18 @@ val Sport.icon get() = when (this) {
 }
 
 /** Header ala Pengaturan: tombol bulat lalu judul. */
-@Composable fun Header(title: String, subtitle: String?, modifier: Modifier = Modifier, back: (() -> Unit)? = null) =
+@Composable fun Header(title: String, subtitle: String?, modifier: Modifier = Modifier, back: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null) =
     Row(modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         if (back == null) Logo(36.dp)
         else FilledIconButton(onClick = back, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(56.dp),
             colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 contentColor = MaterialTheme.colorScheme.onSurface)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Kembali") }
-        Column {
-            Text(title, style = MaterialTheme.typography.headlineSmallEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.headlineSmallEmphasized, maxLines = if (action != null) 2 else 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        action?.invoke()
     }
 
 /** Pilih kategori dulu, lalu olahraga atau kendaraan. */

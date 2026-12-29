@@ -9,10 +9,15 @@ if (!font.exists()) {
     temp.copyTo(font)
 }
 
+// versi diisi gopush.sh
+val ver = rootProject.file("version.txt").readText().trim().removePrefix("v")
+val part = ver.split(".").map { it.toInt() }
+
 android {
     namespace = "glim.toursport.app"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
-    defaultConfig { applicationId = "glim.toursport.app"; minSdk = 26; targetSdk = 36; versionCode = 9; versionName = "0.9" }
+    defaultConfig { applicationId = "glim.toursport.app"; minSdk = 26; targetSdk = 36; versionCode = part[0] * 10000 + part[1] * 100 + part[2]; versionName = ver
+        manifestPlaceholders["repo"] = System.getenv("GITHUB_REPOSITORY") ?: "" }
     signingConfigs { getByName("debug") { storeFile = file("debug.keystore"); storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android" } }
     buildTypes { getByName("release") { isMinifyEnabled = true; signingConfig = signingConfigs.getByName("debug")
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt")) } }

@@ -51,7 +51,9 @@ private val shots = LruCache<String, Bitmap>(12)
             val area = LatLngBounds.from(lats.max() + padLat, lons.max() + padLon, lats.min() - padLat, lons.min() - padLon)
             job = MapSnapshotter(c, MapSnapshotter.Options(width, size.height)
                 .withStyleBuilder(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/positron"))
-                .withRegion(area).withLogo(false))
+                .withRegion(area).withLogo(false)
+                // pratinjau kecil tanpa teks kredit; kredit tetap ada di peta penuh
+                .withAttribution(false))
             job?.start({ snap ->
                 val out = themed(snap.bitmap, landArgb, inkArgb)
                 // koordinat piksel dari snapshot mengikuti ukuran bitmapnya

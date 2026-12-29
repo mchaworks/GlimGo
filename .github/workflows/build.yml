@@ -1,5 +1,7 @@
 name: APK
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -9,7 +11,15 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 9.4.1 }
-      - run: gradle assembleRelease --stacktrace
+      - run: gradle testDebugUnitTest assembleRelease --stacktrace
       - uses: actions/upload-artifact@v4
         with: { name: GlimGo-apk, path: app/build/outputs/apk/release/*.apk }
-      - run: gradle testDebugUnitTest --stacktrace
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(cat version.txt)
+          gh release view "$VER" >/dev/null 2>&1 && { echo "$VER sudah dirilis"; exit 0; }
+          cp app/build/outputs/apk/release/*.apk "GlimGo-$VER.apk"
+          git log -1 --pretty=%s > notes.txt
+          gh release create "$VER" "GlimGo-$VER.apk" --title "GlimGo $VER" --notes-file notes.txt --target "$GITHUB_SHA"

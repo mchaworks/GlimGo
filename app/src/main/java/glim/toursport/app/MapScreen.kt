@@ -156,6 +156,22 @@ private class Me(private val d: Float) : Overlay() {
         me.color = scheme.primary.toArgb()
         map.invalidate()
     }
+    // titik awal & akhir rute
+    DisposableEffect(fit, scheme) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val ends = object : org.osmdroid.views.overlay.Overlay() {
+            override fun draw(canvas: android.graphics.Canvas, projection: org.osmdroid.views.Projection) {
+                if (fit.size < 2) return
+                listOf(fit.first() to scheme.tertiaryContainer, fit.last() to scheme.primary).forEach { (p, color) ->
+                    val at = projection.toPixels(p, null)
+                    paint.color = scheme.surface.toArgb(); canvas.drawCircle(at.x.toFloat(), at.y.toFloat(), 10 * d, paint)
+                    paint.color = color.toArgb(); canvas.drawCircle(at.x.toFloat(), at.y.toFloat(), 7 * d, paint)
+                }
+            }
+        }
+        map.overlays.add(ends); map.invalidate()
+        onDispose { map.overlays?.remove(ends) }
+    }
     LaunchedEffect(line) { track.points(line); map.invalidate() }
     LaunchedEffect(route) { planned.points(route); map.invalidate() }
     LaunchedEffect(here, fix) { me.at = here; me.fix = fix; map.invalidate() }
@@ -180,7 +196,7 @@ private class Me(private val d: Float) : Overlay() {
             Control(backdrop, Icons.Rounded.MyLocation, "Posisiku", active = follow) { follow = true; here?.let { map.controller.animateTo(it) } }
         }
         Text("© OpenStreetMap contributors", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant,
-            modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = foot + 6.dp).glass(backdrop, CircleShape)
+            modifier = Modifier.align(if (controls) Alignment.BottomStart else Alignment.BottomEnd).padding(horizontal = 12.dp).padding(bottom = foot + 6.dp).glass(backdrop, CircleShape)
                 .clickable { runCatching { uri.openUri("https://www.openstreetmap.org/copyright") } }
                 .padding(horizontal = 8.dp, vertical = 3.dp))
     }
