@@ -64,7 +64,7 @@ import kotlin.math.roundToInt
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Logo(56.dp, Modifier.clickable { taps++ })
+            Logo(44.dp, Modifier.clickable { taps++ })
             Text("glimgo", style = MaterialTheme.typography.headlineSmallEmphasized, color = MaterialTheme.colorScheme.primary)
         }
         Text("Langkah ${step + 1} dari ${pages.size}", style = MaterialTheme.typography.labelLarge)

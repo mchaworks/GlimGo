@@ -75,17 +75,11 @@ private fun share(c: Context, text: String) =
     }
 }
 
-@Composable fun Feed(prefs: SharedPreferences, trips: List<Trip>, open: (Trip) -> Unit, ride: () -> Unit, sync: @Composable () -> Unit) {
-    var view by rememberSaveable { mutableIntStateOf(0) }
-    var filter by rememberSaveable { mutableIntStateOf(0) }
-    var kind by rememberSaveable { mutableIntStateOf(-1) }
-    var from by rememberSaveable { mutableIntStateOf(0) }
+@Composable fun Feed(prefs: SharedPreferences, trips: List<Trip>, open: (Trip) -> Unit, ride: () -> Unit, more: () -> Unit, sync: @Composable () -> Unit) {
     val now = System.currentTimeMillis()
     val context = androidx.compose.ui.platform.LocalContext.current
     Vehicles.migrate(context, prefs)
     val vehicles = remember(trips) { Vehicles.load(context) }
-    fun within(days: Int) = trips.filter { it.date >= since(days, now) && it.date <= now }
-    val shown = remember(trips, filter, kind, from) { (when (filter) { 1 -> within(7); 2 -> within(30); else -> trips }).filter { matches(it, kind, vehicles) && (from == 0 || category(it) == from) } }
     val today = LocalDate.now()
     fun day(t: Trip) = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault()).toLocalDate()
     val week = remember(trips, today) { trips.filter { day(it) > today.minusDays(7) && day(it) <= today } }
@@ -114,43 +108,7 @@ private fun share(c: Context, text: String) =
             }
         }
         item { sync() }
-        item { Segments(listOf("Aktivitas", "Statistik"), view, Modifier.padding(vertical = 12.dp)) { view = it } }
-        if (view == 1) {
-            item { Box(Modifier.animateItem()) { Dashboard(trips) } }
-        } else {
-            item { HistoryHeader(filter, kind, from, shown.size) { a, b, c -> filter = a; kind = b; from = c } }
-            if (view == 0 && shown.size > 1) item {
-                val longest = remember(shown) { shown.sortedByDescending { it.km }.take(6) }
-                Text("Paling jauh", Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.titleLargeEmphasized)
-                key(longest.size) {
-                    HorizontalMultiBrowseCarousel(state = rememberCarouselState { longest.size }, preferredItemWidth = 220.dp,
-                        modifier = Modifier.fillMaxWidth().height(180.dp).padding(bottom = 16.dp), itemSpacing = 8.dp) { i ->
-                        val t = longest[i]
-                        Surface(onClick = { open(t) }, modifier = Modifier.fillMaxSize().maskClip(PanelShape),
-                            color = MaterialTheme.colorScheme.tertiaryContainer) {
-                            Column(Modifier.padding(16.dp)) {
-                                Trace(t.pts, Modifier.fillMaxWidth().weight(1f))
-                                Text("%.1f km".format(t.km), style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1)
-                            }
-                        }
-                    }
-                }
-            }
-            if (view == 0 && shown.isEmpty()) item {
-                Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FunShape(140.dp) { Icon(Icons.Rounded.Route, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
-                    Text("Belum ada trip", style = MaterialTheme.typography.headlineSmallEmphasized)
-                }
-            }
-            if (view == 0) itemsIndexed(shown, key = { _, t -> t.date }) { i, t ->
-                SegmentedListItem(
-                    onClick = { Splash.from = "h"; open(t) }, shapes = ListItemDefaults.segmentedShapes(i, shown.size),
-                    modifier = Modifier.animateItem().shared("h${t.date}").padding(bottom = ListItemDefaults.SegmentedGap),
-                    leadingContent = { ShapeIcon(MaterialShapes.Cookie9Sided.toShape(), 56) { Trace(t.pts, Modifier.size(36.dp)) } },
-                    supportingContent = { Text("${title(t, vehicles) + if (sport(t.type).foot) " ${pace(runMs(t), t.km)}/km" else ""}${if (t.imported) " · ${sourceName(t)}" else ""} · ${date(t.date)} · ${clock(t.sec)}") },
-                ) { Text((if (t.title.isBlank()) "" else "${t.title} · ") + "%.1f km".format(t.km), Modifier.shared("km${t.date}"), style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1) }
-            }
-        }
+        if (trips.size > 3) item { FilledTonalButton(onClick = more, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Lihat semua riwayat") } }
     }
 }
 
@@ -278,30 +236,22 @@ private fun share(c: Context, text: String) =
     fun put(v: Vehicle) { Vehicles.put(c, v); list = Vehicles.load(c) }
     val v = list.find { it.id == sel && !it.deleted }
     androidx.activity.compose.BackHandler(v != null) { sel = "" }
-    Page(v?.name ?: "Garasi", v?.let { if (it.car) "Mobil" else "Motor" } ?: "Motor dan mobilmu", if (v == null) back else ({ sel = "" })) {
+    Page(v?.name ?: "Garasi", v?.let { if (it.car) "Mobil" else "Motor" } ?: "Motor dan mobilmu", if (v == null) null else ({ sel = "" })) {
         if (v == null) {
             val active = list.filter { !it.deleted }
-            itemsIndexed(active) { i, x ->
-                SegmentedListItem(onClick = { sel = x.id }, shapes = ListItemDefaults.segmentedShapes(i, active.size),
-                    modifier = Modifier.animateItem().padding(bottom = ListItemDefaults.SegmentedGap),
-                    leadingContent = { ShapeIcon(MaterialShapes.Cookie9Sided.toShape(), 48) { Icon(if (x.car) Icons.Rounded.DirectionsCar else Icons.Rounded.TwoWheeler, null) } },
-                    supportingContent = { Text((if (x.car) "Mobil" else "Motor") + if (x.id == main) " · utama" else "") },
-                ) { Text(x.name, style = MaterialTheme.typography.titleMedium) }
-            }
+            items(active.size) { i -> val x = active[i]; VehicleCard(x, trips, x.id == main) { sel = x.id } }
             item { Button(onClick = { form = Vehicle("v${System.currentTimeMillis()}", false, "") }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text("Tambah kendaraan") } }
             item { TextButton(onClick = edit) { Text("Ubah profil") } }
         } else {
             val own = trips.filter { it.type == 0 && it.vehicleId == v.id }.sortedByDescending { it.date }
             val km = own.sumOf { it.km }
-            val rows = listOfNotNull("Total jarak" to "%.1f km".format(km), "Jumlah trip" to "${own.size}",
-                "Total durasi" to clock(own.sumOf { it.sec }), "Rata-rata per trip" to "%.1f km".format(if (own.isEmpty()) 0.0 else km / own.size),
-                fuelText(km, v)?.let { "Perkiraan BBM terpakai" to it },
-                (v.tank * v.kmpl).takeIf { it > 0 }?.let { "Perkiraan jarak tangki penuh" to "%.0f km".format(it) },
-                remaining(v, trips)?.let { "Perkiraan sisa jarak" to "%.0f km".format(it) })
-            itemsIndexed(rows) { i, (label, value) ->
-                SegmentedListItem(onClick = {}, shapes = ListItemDefaults.segmentedShapes(i, rows.size),
-                    modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap), supportingContent = { Text(label) },
-                ) { Text(value, style = MaterialTheme.typography.titleLargeEmphasized) }
+            item { Banner("Total jarak", "%.1f km".format(km), "${own.size} trip · ${clock(own.sumOf { it.sec })}",
+                if (v.car) Icons.Rounded.DirectionsCar else Icons.Rounded.TwoWheeler, MaterialTheme.colorScheme.tertiaryContainer) }
+            item {
+                Tiles(listOfNotNull(Triple(Icons.Rounded.Route, "%.1f km".format(if (own.isEmpty()) 0.0 else km / own.size), "Rata-rata per trip"),
+                    fuelText(km, v)?.let { Triple(Icons.Rounded.LocalGasStation, it, "BBM terpakai") },
+                    (v.tank * v.kmpl).takeIf { it > 0 }?.let { Triple(Icons.Rounded.Straighten, "%.0f km".format(it), "Tangki penuh") },
+                    remaining(v, trips)?.let { Triple(Icons.Rounded.Speed, "%.0f km".format(it), "Perkiraan sisa") }))
             }
             item {
                 Column(Modifier.padding(top = 12.dp)) {

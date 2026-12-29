@@ -86,15 +86,16 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
     val motion = MaterialTheme.motionScheme
     val riding = tab == 1 && Ride.state == 1 // mode berkendara: navigasi disembunyikan
     val back = rememberBackdrop()
-    BackHandler(tab == 2) { tab = 0 }
+    BackHandler(tab >= 2) { tab = 0 }
     LaunchedEffect(Incoming.text) { if (Incoming.text != null) tab = 1 }
     Box(Modifier.fillMaxSize()) {
         AnimatedContent(tab, Modifier.fillMaxSize().source(back).background(MaterialTheme.colorScheme.surfaceContainer), transitionSpec = {
             (fadeIn(androidx.compose.animation.core.tween(220, 60)) + scaleIn(androidx.compose.animation.core.tween(220, 60), initialScale = .96f)) togetherWith fadeOut(androidx.compose.animation.core.tween(90))
         }, label = "tab") { t ->
             when (t) {
-                0 -> SharedTransitionLayout { AnimatedContent(open, label = "trip", contentKey = { it?.date }) { trip -> CompositionLocalProvider(LocalShared provides this@SharedTransitionLayout, LocalVisibility provides this@AnimatedContent) {
-                    if (trip == null) Feed(prefs, trips, { open = it }, { tab = 1 }) {
+                0, 3 -> SharedTransitionLayout { AnimatedContent(open, label = "trip", contentKey = { it?.date }) { trip -> CompositionLocalProvider(LocalShared provides this@SharedTransitionLayout, LocalVisibility provides this@AnimatedContent) {
+                    if (trip == null && t == 3) HistoryPage(trips) { open = it }
+                    else if (trip == null) Feed(prefs, trips, { open = it }, { tab = 1 }, { tab = 3 }) {
                         HealthSync(trips) { next ->
                             Store.save(c, next).also { ok -> if (ok) trips = next }
                         }
@@ -112,6 +113,7 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
                     val next = listOf(trip) + trips
                     Store.save(c, next).also { ok -> if (ok) { trips = next; tab = 0 } }
                 }
+                4 -> StatsPage(trips)
                 else -> Garage(prefs, trips, { next -> Store.save(c, next).also { ok -> if (ok) trips = next } }, edit) { tab = 0 }
             }
         }
@@ -120,8 +122,9 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
             val scheme = MaterialTheme.colorScheme
             Row(Modifier.glass(back, CircleShape, scheme.surfaceContainerHigh, 24.dp).padding(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                listOf("Beranda" to Icons.Rounded.Home, "Gas" to Icons.Rounded.Navigation, "Garasi" to Icons.Rounded.Garage).forEachIndexed { i, (label, icon) ->
-                    ToggleButton(checked = tab == i, onCheckedChange = { tab = i }, modifier = Modifier.height(56.dp),
+                listOf(Triple(0, "Beranda", Icons.Rounded.Home), Triple(3, "Riwayat", Icons.Rounded.History), Triple(1, "Gas", Icons.Rounded.Navigation),
+                    Triple(4, "Statistik", Icons.Rounded.BarChart), Triple(2, "Garasi", Icons.Rounded.Garage)).forEach { (i, label, icon) ->
+                    ToggleButton(checked = tab == i, onCheckedChange = { tab = i }, modifier = Modifier.height(56.dp), contentPadding = PaddingValues(horizontal = 16.dp),
                         shapes = ToggleButtonShapes(CircleShape, CircleShape, CircleShape),
                         colors = ToggleButtonDefaults.colors(
                             containerColor = if (i == 1) scheme.primaryContainer else Color.Transparent,

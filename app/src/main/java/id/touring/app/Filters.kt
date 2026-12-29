@@ -23,7 +23,7 @@ private val sources = listOf(0 to "Semua", 1 to "Glimgo", 2 to "Mi Fit", 3 to "L
         kinds.find { it.first == kind && kind != -1 }?.second, sources.find { it.first == from && from != 0 }?.second)
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("Riwayat", style = MaterialTheme.typography.titleLargeEmphasized)
+            Text("Daftar", style = MaterialTheme.typography.titleLargeEmphasized)
             Text(if (active.isEmpty()) "Semua aktivitas" else active.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
