@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/hero.svg" width="800" alt="GlimGo. Catat setiap perjalananmu. Touring, lari, dan sepeda dalam satu aplikasi Android.">
+  <img src="docs/hero.svg" width="800" alt="GlimGo">
 </p>
 
 <p align="center">
