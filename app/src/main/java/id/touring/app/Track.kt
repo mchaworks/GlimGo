@@ -120,12 +120,14 @@ fun splits(log: List<P>, still: Float = GpsFilter.RUN_STILL): List<Long> {
 }
 
 /** Waktu bergerak (ms) pada jarak x km; null kalau x di dalam celah sinyal > 100 m. */
+private const val GAP_KM = 0.1 + 1e-6 // toleransi pembulatan: ruas tepat 100 m bukan celah
+
 private fun timeAt(log: List<P>, cum: LongArray, x: Double): Double? {
     var lo = 0; var hi = log.lastIndex
     while (lo < hi) { val mid = (lo + hi) / 2; if (log[mid].km < x) lo = mid + 1 else hi = mid }
     val b = log[lo]; val a = log.getOrNull(lo - 1) ?: return cum[lo].toDouble()
     val d = b.km - a.km
-    if (d > 0.1 && x < b.km) return null
+    if (d > GAP_KM && x < b.km) return null
     return if (d <= 0) cum[lo].toDouble() else cum[lo - 1] + (cum[lo] - cum[lo - 1]) * (x - a.km) / d
 }
 
@@ -138,7 +140,7 @@ private fun cumulative(log: List<P>, still: Float): LongArray {
 fun bestRolling(log: List<P>, still: Float = GpsFilter.RUN_STILL): Long? {
     if (log.size < 2) return null
     val cum = cumulative(log, still); val end = log.last().km
-    val gaps = log.zipWithNext().filter { (p, q) -> q.km - p.km > 0.1 }
+    val gaps = log.zipWithNext().filter { (p, q) -> q.km - p.km > GAP_KM }
     fun inGap(a: Double, b: Double) = gaps.any { (p, q) -> p.km < b && q.km > a }
     return log.flatMap { listOf(it.km, it.km - 1) }.filter { it >= 0 && it + 1 <= end + 1e-9 }.sorted()
         .mapNotNull { s -> val a = timeAt(log, cum, s); val b = timeAt(log, cum, s + 1); if (a == null || b == null || b <= a) null else s to (b - a).toLong() }
