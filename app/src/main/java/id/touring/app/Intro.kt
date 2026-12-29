@@ -9,7 +9,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -20,10 +19,16 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.graphics.shapes.Morph
+import androidx.graphics.shapes.toPath
 import kotlinx.coroutines.delay
 
 /** Halaman pertama setup: logo diantar splash, sisanya menyusul bergantian. */
@@ -38,6 +43,7 @@ import kotlinx.coroutines.delay
     val pop = remember { Animatable(if (Build.VERSION.SDK_INT >= 31) 1f else 0f) }
     LaunchedEffect(Unit) { pop.animateTo(1f, spring(dampingRatio = .4f, stiffness = 220f)) }
     val scheme = MaterialTheme.colorScheme
+    val screen = LocalVisibility.current
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 32.dp, vertical = 24.dp)) {
         FilledTonalButton(
@@ -45,7 +51,7 @@ import kotlinx.coroutines.delay
             shapes = ButtonDefaults.shapes(),
             colors = ButtonDefaults.filledTonalButtonColors(containerColor = scheme.onSurface.copy(alpha = .12f), contentColor = scheme.onSurface),
             contentPadding = PaddingValues(horizontal = 24.dp),
-            modifier = Modifier.glide("restore").rise(900, -32f).heightIn(48.dp),
+            modifier = Modifier.blurReplace(screen, text = false).rise(900, -32f).heightIn(48.dp),
         ) {
             Icon(Icons.Rounded.Restore, null)
             Text("Pulihkan data", Modifier.padding(start = 12.dp))
@@ -60,11 +66,11 @@ import kotlinx.coroutines.delay
             }
             Spacer(Modifier.height(24.dp))
             val title = MaterialTheme.typography.displaySmallEmphasized.copy(fontSize = 40.sp, lineHeight = 48.sp)
-            Column(Modifier.glide("w-title")) {
+            Column(Modifier.blurReplace(screen)) {
                 Text("Selamat datang", Modifier.rise(760), style = title)
                 Text("di glimgo", Modifier.rise(840), style = title)
             }
-            Box(Modifier.padding(top = 16.dp).glide("w-sub")) {
+            Box(Modifier.padding(top = 16.dp).blurReplace(screen)) {
                 Text("Catat setiap perjalananmu. Kita siapkan dulu, sebentar saja.",
                     Modifier.rise(920), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
             }
@@ -95,10 +101,29 @@ import kotlinx.coroutines.delay
     return graphicsLayer { alpha = t.value.coerceIn(0f, 1f); translationY = (1f - t.value) * from.dp.toPx() }
 }
 
-/** Empat bentuk M3 Expressive, muncul bergantian lalu diam. */
+/** Empat bentuk M3 Expressive, terus berubah bentuk selama sambutan tampil. */
 @Composable private fun ShapeRow() {
-    listOf(MaterialShapes.Cookie9Sided, MaterialShapes.Circle, MaterialShapes.Triangle, MaterialShapes.Square).forEachIndexed { i, kind ->
-        Box((if (i == 0) Modifier.glide("w-shape") else Modifier).rise(620 + i * 90, 16f)
-            .size(30.dp).background(MaterialTheme.colorScheme.primary, kind.toShape()))
+    val kinds = listOf(MaterialShapes.Cookie9Sided, MaterialShapes.Circle, MaterialShapes.Triangle, MaterialShapes.Square)
+    var turn by remember { mutableIntStateOf(0) }
+    val t = remember { Animatable(0f) }
+    // tiap putaran, setiap posisi berubah ke bentuk tetangganya
+    val morphs = remember(turn) { List(4) { Morph(kinds[(it + turn) % 4], kinds[(it + turn + 1) % 4]) } }
+    LaunchedEffect(Splash.ready) {
+        if (!Splash.ready) return@LaunchedEffect
+        delay(1600)
+        while (true) {
+            t.animateTo(1f, spring(dampingRatio = .65f, stiffness = 180f))
+            delay(700)
+            turn = (turn + 1) % 4
+            t.snapTo(0f)
+        }
+    }
+    val color = MaterialTheme.colorScheme.primary
+    val path = remember { android.graphics.Path() }
+    morphs.forEachIndexed { i, morph ->
+        Box((if (i == 0) Modifier.glide("w-shape") else Modifier).rise(620 + i * 90, 16f).size(30.dp).drawBehind {
+            morph.toPath(t.value, path)
+            scale(size.width, size.height, Offset.Zero) { drawPath(path.asComposePath(), color) }
+        })
     }
 }

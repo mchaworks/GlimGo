@@ -8,10 +8,7 @@ import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.ui.graphics.Path
-import androidx.graphics.shapes.Morph
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
@@ -69,63 +66,62 @@ import kotlin.math.roundToInt
             Logo(36.dp, Modifier.glide("logo").clickable { taps++ })
             Text("glimgo", style = MaterialTheme.typography.headlineSmallEmphasized, color = MaterialTheme.colorScheme.primary)
         }
-        AnimatedContent(step, transitionSpec = { (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) }, label = "count") {
-            Text("Langkah ${it + 1} dari ${pages.size}", style = MaterialTheme.typography.labelLarge)
+        AnimatedContent(step, transitionSpec = { replaceSpec() }, label = "count") {
+            Text("Langkah ${it + 1} dari ${pages.size}", Modifier.blurReplace(this), style = MaterialTheme.typography.labelLarge)
         }
         LinearWavyProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-        AnimatedContent(pages[step], Modifier.weight(1f).fillMaxWidth(), transitionSpec = {
-            val dir = if (targetState > initialState) 1 else -1
-            (slideInHorizontally(tween(GLIDE, easing = Smooth)) { dir * it / 8 } + fadeIn(tween(550, 200))) togetherWith
-                (slideOutHorizontally(tween(GLIDE, easing = Smooth)) { -dir * it / 8 } + fadeOut(tween(350)))
-        }, label = "step") { s ->
-            CompositionLocalProvider(LocalVisibility provides this@AnimatedContent) {
+        // bleed + padding dalam: area gulir lebih lebar dari isinya, jadi buram tidak terpotong
+        AnimatedContent(pages[step], Modifier.weight(1f).fillMaxWidth().bleed(24.dp), transitionSpec = { replaceSpec() }, label = "step") { s ->
+            val page = this
             BoxWithConstraints(Modifier.fillMaxSize()) {
             val short = maxHeight < 560.dp
             val hero = (maxHeight * .22f).coerceIn(64.dp, 160.dp)
-            @Composable fun Modifier.fromWelcome(key: String) = if (s == 0) glide(key, app) else this
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = if (short) 4.dp else 16.dp),
+            // tiap elemen berganti sendiri; halaman pertama juga menyusul layar sambutan
+            @Composable fun Modifier.swap(text: Boolean = false) = blurReplace(page, text).let { if (s == 0) it.blurReplace(app, text) else it }
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = if (short) 4.dp else 16.dp),
                 verticalArrangement = Arrangement.spacedBy(if (short) 8.dp else 16.dp)) {
-                Box(Modifier.fromWelcome("w-shape")) { Hero(s, Modifier.glide("hero").size(if (s == 0) hero else hero * .8f)) }
-                Box(Modifier.fromWelcome("w-title")) {
-                    Text(listOf("Nama kamu", "Olahraga kamu", "Motor kamu", "Bensin motormu")[s], Modifier.glide("title"),
+                // bentuk ikon: shared element, tidak diburamkan
+                Box(if (s == 0) Modifier.glide("w-shape", app) else Modifier) { Hero(s, Modifier.glide("hero", page).size(if (s == 0) hero else hero * .8f)) }
+                Box(Modifier.swap(text = true)) {
+                    Text(listOf("Nama kamu", "Olahraga kamu", "Motor kamu", "Bensin motormu")[s],
                         style = if (short) MaterialTheme.typography.headlineMediumEmphasized else MaterialTheme.typography.displaySmallEmphasized)
                 }
-                Box(Modifier.fromWelcome("w-sub")) {
+                Box(Modifier.swap(text = true)) {
                     Text(listOf("Dipakai untuk sapaan di beranda.", "Pilih yang mau kamu catat. Boleh lebih dari satu.", "Ketik atau pilih nama motormu.", "Isi kira-kira saja. Tidak tahu? Langsung tekan Selesai.")[s],
-                        Modifier.glide("sub"), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 when (s) {
                     0 -> {
-                        Box(Modifier.glide("panel")) { Field("Nama panggilan", name, ::next) { name = it } }
-                        DataTools(p, taps >= 5, Modifier.fromWelcome("restore")) {
+                        Box(Modifier.swap()) { Field("Nama panggilan", name, ::next) { name = it } }
+                        DataTools(p, taps >= 5, Modifier.swap()) {
                             name = p.getString("name", "")!!; bike = p.getString("bike", "")!!; sports = p.getString("sports", "Touring")!!
                             tank = p.number("tank").toFloat().takeIf { it > 0 } ?: 5f; kmpl = p.number("kmpl").toFloat().takeIf { it > 0 } ?: 40f
                         }
                     }
                     1 -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Sport.entries.forEachIndexed { i, x ->
-                            ToggleButton(checked = x.label in picked, modifier = Modifier.glide("chip$i"),
+                            ToggleButton(checked = x.label in picked, modifier = Modifier.swap(),
                                 onCheckedChange = { on -> sports = (if (on) picked + x.label else picked - x.label).joinToString(",") }) { Text(x.label) }
                         }
                     }
                     2 -> {
-                        Box(Modifier.glide("panel")) { Field("Motor", bike, ::next) { bike = it } }
+                        Box(Modifier.swap()) { Field("Motor", bike, ::next) { bike = it } }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("Beat", "Vario", "Scoopy", "NMAX", "Aerox", "Vespa").forEachIndexed { i, x ->
-                                ToggleButton(checked = bike == x, modifier = Modifier.glide("chip$i"),
+                                ToggleButton(checked = bike == x, modifier = Modifier.swap(),
                                     onCheckedChange = { _ -> bike = x; focus.clearFocus() }) { Text(x) }
                             }
                         }
                     }
                     else -> {
-                        Surface(Modifier.glide("panel").fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.tertiaryContainer) {
+                        Surface(Modifier.swap().fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.tertiaryContainer) {
                             Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("Sekali full bisa sekitar")
                                 Text("%.0f km".format(tank * kmpl), style = if (short) MaterialTheme.typography.displaySmallEmphasized else MaterialTheme.typography.displayLargeEmphasized)
                             }
                         }
-                        Gauge("Tangki %.1f liter".format(tank), tank, 2f..30f) { tank = (it * 2).roundToInt() / 2f }
-                        Gauge("Konsumsi %.0f km/liter".format(kmpl), kmpl, 10f..80f) { kmpl = it.roundToInt().toFloat() }
+                        Gauge("Tangki %.1f liter".format(tank), Modifier.swap(), tank, 2f..30f) { tank = (it * 2).roundToInt() / 2f }
+                        Gauge("Konsumsi %.0f km/liter".format(kmpl), Modifier.swap(), kmpl, 10f..80f) { kmpl = it.roundToInt().toFloat() }
                     }
                 }
             }
@@ -145,8 +141,8 @@ import kotlin.math.roundToInt
             Button(onClick = ::next, shapes = ButtonDefaults.shapesFor(ButtonDefaults.MediumContainerHeight), enabled = ready,
                 modifier = Modifier.glide("cta").weight(1f).heightIn(64.dp)) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowForward, null)
-                AnimatedContent(step < pages.lastIndex, label = "cta") { more ->
-                    Text(if (more) "Lanjut" else "Selesai", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
+                AnimatedContent(step < pages.lastIndex, transitionSpec = { replaceSpec() }, label = "cta") { more ->
+                    Text(if (more) "Lanjut" else "Selesai", Modifier.blurReplace(this).padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
                 }
             }
         }
@@ -156,27 +152,15 @@ import kotlin.math.roundToInt
 
 @Composable private fun Hero(page: Int, modifier: Modifier) {
     val shapes = listOf(MaterialShapes.Sunny, MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Pill)
-    val morph = remember(page) { Morph(shapes[if (page == 0) 3 else page - 1], shapes[page]) }
-    val t = remember { Animatable(0f) }
-    LaunchedEffect(page) { t.animateTo(1f, tween(GLIDE, easing = Smooth)) }
-    val color = MaterialTheme.colorScheme.primaryContainer
-    Box(modifier, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val w = size.width; val h = size.height; val path = Path()
-            morph.asCubics(t.value).forEachIndexed { i, c ->
-                if (i == 0) path.moveTo(c.anchor0X * w, c.anchor0Y * h)
-                path.cubicTo(c.control0X * w, c.control0Y * h, c.control1X * w, c.control1Y * h, c.anchor1X * w, c.anchor1Y * h)
-            }
-            drawPath(path, color)
-        }
+    Box(modifier.background(MaterialTheme.colorScheme.primaryContainer, shapes[page].toShape()), contentAlignment = Alignment.Center) {
         Icon(listOf(Icons.Rounded.WavingHand, Icons.Rounded.DirectionsRun, Icons.Rounded.TwoWheeler, Icons.Rounded.LocalGasStation)[page], null,
             Modifier.fillMaxSize(.45f), tint = MaterialTheme.colorScheme.onPrimaryContainer)
     }
 }
 
 @Suppress("DEPRECATION")
-@Composable private fun Gauge(label: String, value: Float, range: ClosedFloatingPointRange<Float>, set: (Float) -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
+@Composable private fun Gauge(label: String, modifier: Modifier, value: Float, range: ClosedFloatingPointRange<Float>, set: (Float) -> Unit) {
+    Column(modifier.fillMaxWidth()) {
         Text(label, style = MaterialTheme.typography.titleLargeEmphasized)
         Slider(value = value, onValueChange = set, valueRange = range)
     }
