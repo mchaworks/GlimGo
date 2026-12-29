@@ -1,4 +1,5 @@
 <resources>
+    <color name="splash_mark">@android:color/system_accent1_600</color>
     <color name="ic_back">@android:color/system_accent1_800</color>
     <color name="ic_road">@android:color/system_accent1_100</color>
     <color name="share_dark">@android:color/system_accent1_800</color>

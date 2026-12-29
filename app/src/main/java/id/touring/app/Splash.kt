@@ -35,18 +35,24 @@ fun settle(t: Float, damping: Float, freq: Float): Float {
 
 private const val FLIGHT = 780f // ms
 
-/** Lebar lingkaran yang benar-benar tergambar (tiap HP bisa beda), diukur dari pikselnya. */
-private fun circleWidth(icon: View): Float {
-    val fallback = icon.width * 2f / 3f
+/** Lebar gambar logo yang benar-benar tampil di splash (tiap HP bisa beda), diukur dari pikselnya. */
+private fun markWidth(icon: View): Float {
+    val fallback = icon.width * LOGO_PART
     return runCatching {
         val shot = Bitmap.createBitmap(icon.width, icon.height, Bitmap.Config.ARGB_8888)
         icon.draw(Canvas(shot))
-        val y = shot.height / 2
-        val solid = (0 until shot.width).filter { shot.getPixel(it, y) ushr 24 > 127 }
+        val row = IntArray(shot.width)
+        var left = shot.width; var right = -1
+        for (y in 0 until shot.height) {
+            shot.getPixels(row, 0, shot.width, 0, y, shot.width, 1)
+            for (x in row.indices) if (row[x] ushr 24 > 127) { left = min(left, x); right = max(right, x) }
+        }
         shot.recycle()
-        if (solid.isEmpty()) fallback else (solid.last() - solid.first() + 1).toFloat()
+        if (right < left) fallback else (right - left + 1).toFloat()
     }.getOrDefault(fallback)
 }
+
+private const val LOGO_PART = .45f // lebar gambar dibanding kanvas logo.xml
 
 @android.annotation.TargetApi(31)
 fun splashExit(view: SplashScreenView) {
@@ -60,7 +66,7 @@ fun splashExit(view: SplashScreenView) {
         Splash.flying = true
         val at = IntArray(2); icon.getLocationInWindow(at)
         val dx = to.center.x - at[0] - icon.width / 2f; val dy = to.center.y - at[1] - icon.height / 2f
-        val end = to.width / circleWidth(icon)
+        val end = to.width * LOGO_ZOOM * LOGO_PART / markWidth(icon)
         val ease = PathInterpolator(.62f, 0f, .2f, 1f)
         fun progress(ms: Float) = ease.getInterpolation(((ms - 100f) / (FLIGHT - 100f)).coerceIn(0f, 1f))
         // lintasan Bezier: naik dulu, lalu membelok ke tujuan
@@ -81,7 +87,7 @@ fun splashExit(view: SplashScreenView) {
                 val vx = x(p) - x(before); val vy = y(p) - y(before)
                 val a = -tilt * PI.toFloat() / 180f
                 var bx = (vx * cos(a) - vy * sin(a)) / s; var by = (vx * sin(a) + vy * cos(a)) / s
-                val long = hypot(bx, by); val max = icon.width / 6f // ruang kosong di sekeliling lingkaran
+                val long = hypot(bx, by); val max = icon.width / 5f // ruang kosong di sekeliling logo
                 if (long > max) { bx *= max / long; by *= max / long }
                 icon.setRenderEffect(when {
                     long < 2f -> null

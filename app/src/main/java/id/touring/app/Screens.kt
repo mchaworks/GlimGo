@@ -77,7 +77,6 @@ private fun share(c: Context, text: String) =
 
 @Composable fun Feed(prefs: SharedPreferences, trips: List<Trip>, open: (Trip) -> Unit, ride: () -> Unit, sync: @Composable () -> Unit) {
     var view by rememberSaveable { mutableIntStateOf(0) }
-    var filters by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableIntStateOf(0) }
     var kind by rememberSaveable { mutableIntStateOf(-1) }
     var from by rememberSaveable { mutableIntStateOf(0) }
@@ -119,21 +118,7 @@ private fun share(c: Context, text: String) =
         if (view == 1) {
             item { Box(Modifier.animateItem()) { Dashboard(trips) } }
         } else {
-            item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Riwayat", Modifier.weight(1f), style = MaterialTheme.typography.titleLargeEmphasized)
-                    FilledTonalIconToggleButton(filters, { filters = it }, shapes = IconButtonDefaults.toggleableShapes()) { Icon(Icons.Rounded.Tune, "Saring") }
-                }
-            }
-            item {
-                AnimatedVisibility(filters) {
-                    Column(Modifier.padding(vertical = 4.dp)) {
-                        Segments(listOf("Semua", "7 hari", "30 hari"), filter) { filter = it }
-                        SportFilter(kind) { kind = it }
-                        Segments(listOf("Semua", "Glimgo", "Mi Fit", "Lain"), from) { from = it }
-                    }
-                }
-            }
+            item { HistoryHeader(filter, kind, from, shown.size) { a, b, c -> filter = a; kind = b; from = c } }
             if (view == 0 && shown.size > 1) item {
                 val longest = remember(shown) { shown.sortedByDescending { it.km }.take(6) }
                 Text("Paling jauh", Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.titleLargeEmphasized)

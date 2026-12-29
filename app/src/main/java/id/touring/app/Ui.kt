@@ -68,27 +68,20 @@ import androidx.compose.ui.unit.dp
     }
 }
 
+const val LOGO_ZOOM = 1.8f
+
 @Composable fun Logo(size: Dp, modifier: Modifier = Modifier) {
     val pop = remember { Animatable(0f) }
-    val ring = remember { Animatable(1f) }
     val seen = remember { Splash.landed }
     LaunchedEffect(Splash.landed) {
         if (Splash.landed == seen) return@LaunchedEffect
-        launch { ring.snapTo(0f); ring.animateTo(1f, tween(900, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) }
         // mendarat: gepeng dari ukuran pas (tanpa lompatan), lalu membal dan diam
         pop.snapTo(0f); pop.animateTo(0f, spring(dampingRatio = .34f, stiffness = 420f), initialVelocity = 4.2f)
     }
-    val color = colorResource(R.color.ic_back)
-    Surface(modifier.size(size).onGloballyPositioned { Splash.logo = it.boundsInWindow() }
-        .drawBehind {
-            // dua riak, yang kedua menyusul
-            for (lag in listOf(0f, .25f)) {
-                val t = (ring.value - lag) / (1f - lag)
-                if (t > 0f && t < 1f) drawCircle(color, this.size.minDimension / 2 * (1 + t * .9f), alpha = (1 - t) * (1 - t) * .45f)
-            }
-        }
-        .graphicsLayer { alpha = if (Splash.flying) 0f else 1f; scaleX = 1f + pop.value; scaleY = 1f - pop.value }, shape = CircleShape, color = color) {
-        Icon(painterResource(R.drawable.logo), "Glimgo", Modifier.fillMaxSize().graphicsLayer { scaleX = 1.5f; scaleY = 1.5f }, tint = Color.Unspecified)
+    Box(modifier.size(size).onGloballyPositioned { Splash.logo = it.boundsInWindow() }
+        .graphicsLayer { alpha = if (Splash.flying) 0f else 1f; scaleX = 1f + pop.value; scaleY = 1f - pop.value }) {
+        Icon(painterResource(R.drawable.logo), "Glimgo", Modifier.fillMaxSize().graphicsLayer { scaleX = LOGO_ZOOM; scaleY = LOGO_ZOOM },
+            tint = MaterialTheme.colorScheme.primary)
     }
 }
 

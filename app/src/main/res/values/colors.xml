@@ -1,4 +1,5 @@
 <resources>
+    <color name="splash_mark">#F4233F</color>
     <color name="ic_back">#F4233F</color>
     <color name="ic_road">#FFFFFF</color>
     <color name="share_dark">#38276B</color>

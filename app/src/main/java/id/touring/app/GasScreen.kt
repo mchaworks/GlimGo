@@ -163,6 +163,8 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
             }
         }
         }
+        if (guiding || results == null) GpsPill(Modifier.align(Alignment.TopCenter)
+            .padding(top = with(androidx.compose.ui.platform.LocalDensity.current) { headPx.toDp() } + if (guiding) 8.dp else 60.dp))
         val bottom by animateDpAsState(if (running) 12.dp else 92.dp, label = "bottom")
         Surface(Modifier.align(Alignment.BottomCenter).onSizeChanged { footPx = it.height }.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = bottom.coerceAtLeast(0.dp)).fillMaxWidth().glass(back, PanelShape),
             shape = PanelShape, color = Color.Transparent, contentColor = scheme.onSurface) {
