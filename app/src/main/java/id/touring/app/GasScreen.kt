@@ -113,7 +113,10 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
     val back = rememberBackdrop()
     val scheme = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize()) {
-        Map(backdrop = back, line = trail, route = route, here = here, fit = if (Ride.state == 0) route else emptyList(),
+        if (running) GlimMap(back, trail, route, here, Ride.type, Ride.speed, headPx, footPx, Modifier.fillMaxSize()) { p ->
+            dest = "${p.latitude},${p.longitude}"; go { p }
+        }
+        else Map(backdrop = back, line = trail, route = route, here = here, fit = if (Ride.state == 0) route else emptyList(),
             modifier = Modifier.fillMaxSize(), controls = true, top = headPx, bottom = footPx, hold = { p -> dest = "${p.latitude},${p.longitude}"; go { p } })
         if (guiding) TurnBanner(route, steps, here!!, at!!, Modifier.onSizeChanged { headPx = it.height }.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp))
         else Column {

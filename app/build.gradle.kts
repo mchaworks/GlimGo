@@ -30,6 +30,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("org.osmdroid:osmdroid-android:6.1.20")
+    implementation("org.maplibre.gl:android-sdk-opengl:13.8.0")
     implementation("androidx.core:core:1.13.1")
     implementation("androidx.health.connect:connect-client:1.1.0")
     testImplementation("org.json:json:20240303")

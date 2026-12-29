@@ -9,7 +9,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.ceil
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -32,17 +35,23 @@ fun Modifier.source(b: Backdrop) = onGloballyPositioned { b.origin = it.position
     drawLayer(b.layer)
 }
 
+/** Blur dihitung pada 1/SHRINK resolusi: piksel yang diolah 16x lebih sedikit, hasil buramnya mirip. */
+private const val SHRINK = 4f
+
 /** Blur asli mulai Android 12; di bawahnya warna hampir pekat. */
 @Composable fun Modifier.glass(b: Backdrop, shape: Shape, tint: Color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = .65f), radius: Dp = 28.dp): Modifier {
     if (Build.VERSION.SDK_INT < 31) return clip(shape).background(tint.copy(alpha = .96f))
     val blurred = rememberGraphicsLayer()
     var at by remember { mutableStateOf(Offset.Zero) }
-    val px = with(androidx.compose.ui.platform.LocalDensity.current) { radius.toPx() }
+    val px = with(androidx.compose.ui.platform.LocalDensity.current) { radius.toPx() / SHRINK }
     val effect = remember(px) { BlurEffect(px, px, TileMode.Clamp) }
     return onGloballyPositioned { at = it.positionInRoot() }.clip(shape).drawBehind {
         blurred.renderEffect = effect
-        blurred.record { translate(b.origin.x - at.x, b.origin.y - at.y) { drawLayer(b.layer) } }
-        drawLayer(blurred)
+        val small = IntSize(ceil(size.width / SHRINK).toInt().coerceAtLeast(1), ceil(size.height / SHRINK).toInt().coerceAtLeast(1))
+        blurred.record(size = small) {
+            scale(1f / SHRINK, Offset.Zero) { translate(b.origin.x - at.x, b.origin.y - at.y) { drawLayer(b.layer) } }
+        }
+        scale(SHRINK, Offset.Zero) { drawLayer(blurred) }
         drawRect(tint)
     }
 }
