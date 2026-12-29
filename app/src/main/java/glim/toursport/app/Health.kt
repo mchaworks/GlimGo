@@ -91,7 +91,7 @@ private fun sportOf(hc: Int) = when (hc) {
 
 @Composable fun HealthSync(trips: List<Trip>, save: (List<Trip>) -> Boolean) {
     var open by rememberSaveable { mutableStateOf(false) }
-    SegmentedListItem(onClick = { open = true }, shapes = ListItemDefaults.segmentedShapes(0, 1),
+    SegmentedListItem(onClick = { open = true }, shapes = ListItemDefaults.segmentedShapes(0, 2),
         leadingContent = { Icon(Icons.Rounded.Sync, null) },
         supportingContent = { Text("${trips.count { it.imported }} aktivitas dari aplikasi lain") },
     ) { Text("Sinkronisasi", style = MaterialTheme.typography.titleMedium) }

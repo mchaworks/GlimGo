@@ -104,8 +104,11 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
                 0, 3 -> SharedTransitionLayout { AnimatedContent(open, label = "trip", contentKey = { it?.date }) { trip -> CompositionLocalProvider(LocalShared provides this@SharedTransitionLayout, LocalVisibility provides this@AnimatedContent) {
                     if (trip == null && t == 3) HistoryPage(trips) { open = it }
                     else if (trip == null) Feed(prefs, trips, { open = it }, { tab = 1 }) {
-                        HealthSync(trips) { next ->
-                            Store.save(c, next).also { ok -> if (ok) trips = next }
+                        Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                            HealthSync(trips) { next ->
+                                Store.save(c, next).also { ok -> if (ok) trips = next }
+                            }
+                            WatchGuide(1, 2)
                         }
                     }
                     else Box(Modifier.shared("${Splash.from}${trip.date}")) { Detail(trip, { open = null }, { new ->

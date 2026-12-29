@@ -51,7 +51,7 @@ import kotlin.math.roundToInt
     var sports by rememberSaveable { mutableStateOf(p.getString("sports", "Touring")!!) }
     var taps by rememberSaveable { mutableIntStateOf(0) }
     val picked = sports.split(",").filter { it.isNotEmpty() }
-    val pages = if (picked.isEmpty() || "Touring" in picked) listOf(0, 1, 2, 3) else listOf(0, 1)
+    val pages = if (picked.isEmpty() || "Touring" in picked) listOf(0, 1, 4, 2, 3) else listOf(0, 1, 4)
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         p.edit().putString("name", name).putString("bike", bike).putString("tank", tank.toString()).putString("kmpl", kmpl.toString()).putString("sports", sports.ifBlank { "Touring" }).apply()
         done()
@@ -83,7 +83,7 @@ import kotlin.math.roundToInt
                     Text("GlimGo", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.headlineSmallEmphasized, color = MaterialTheme.colorScheme.primary)
                 }
                 Spacer(Modifier.weight(1f))
-                AnimatedVisibility(step < pages.lastIndex, enter = fadeIn(tween(300)), exit = fadeOut(tween(200))) {
+                AnimatedVisibility(step < pages.lastIndex || pages[step] == 4, enter = fadeIn(tween(300)), exit = fadeOut(tween(200))) {
                     TextButton(onClick = ::advance, shapes = ButtonDefaults.shapes()) { Text("Lewati") }
                 }
             }
@@ -103,7 +103,7 @@ import kotlin.math.roundToInt
             }
             // seluruh isi halaman bergerak sebagai satu kesatuan, tidak ada yang tertinggal
             AnimatedContent(pages[step], Modifier.weight(1f).fillMaxWidth().clipToBounds(), transitionSpec = {
-                val dir = if (targetState > initialState) 1 else -1
+                val dir = if (pages.indexOf(targetState) > pages.indexOf(initialState)) 1 else -1
                 (fadeIn(tween(300, 120, Smooth)) + slideInHorizontally(tween(420, easing = Smooth)) { dir * it / 8 }) togetherWith
                     (fadeOut(tween(120)) + slideOutHorizontally(tween(420, easing = Smooth)) { -dir * it / 8 })
             }, label = "step") { s ->
@@ -111,9 +111,9 @@ import kotlin.math.roundToInt
                 // gulir hanya aktif kalau isinya memang tidak muat
                 Column(Modifier.fillMaxSize().verticalScroll(scroll, enabled = scroll.maxValue > 0).padding(horizontal = 24.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(gap)) {
-                    Text(listOf("Nama kamu", "Olahraga kamu", "Motor kamu", "Bensin motormu")[s],
+                    Text(listOf("Nama kamu", "Olahraga kamu", "Motor kamu", "Bensin motormu", "Punya jam tangan?")[s],
                         style = if (short) MaterialTheme.typography.headlineMediumEmphasized else MaterialTheme.typography.displaySmallEmphasized)
-                    Text(listOf("Dipakai untuk sapaan di beranda.", "Pilih yang mau kamu catat. Boleh lebih dari satu.", "Ketik atau pilih nama motormu.", "Isi kira-kira saja. Bisa diubah nanti.")[s],
+                    Text(listOf("Dipakai untuk sapaan di beranda.", "Pilih yang mau kamu catat. Boleh lebih dari satu.", "Ketik atau pilih nama motormu.", "Isi kira-kira saja. Bisa diubah nanti.", "Lihat cara mengimpor aktivitasnya, atau lewati. Panduan ini juga ada di Beranda.")[s],
                         style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     when (s) {
                         0 -> {
@@ -123,13 +123,16 @@ import kotlin.math.roundToInt
                                 tank = p.number("tank").toFloat().takeIf { it > 0 } ?: 5f; kmpl = p.number("kmpl").toFloat().takeIf { it > 0 } ?: 40f
                             }
                         }
-                        1 -> Choices(Sport.entries.map { it.label }, 2,
+                        1 -> {
+                            Choices(Sport.entries.map { it.label }, 2,
                             listOf(Icons.Rounded.TwoWheeler, Icons.Rounded.DirectionsRun, Icons.Rounded.DirectionsWalk, Icons.Rounded.Hiking, Icons.Rounded.DirectionsBike, Icons.Rounded.Terrain),
                             { it in picked }) { x, on -> sports = (if (on) picked + x else picked - x).joinToString(",") }
+                        }
                         2 -> {
                             Field("Motor", bike, ::next) { bike = it }
                             Choices(listOf("Beat", "Vario", "Scoopy", "NMAX", "Aerox", "Vespa"), 3, emptyList(), { bike == it }) { x, _ -> bike = x; focus.clearFocus() }
                         }
+                        4 -> WatchGuide()
                         else -> {
                             Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.tertiaryContainer) {
                                 Column(Modifier.padding(if (short) 12.dp else 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -171,7 +174,7 @@ import kotlin.math.roundToInt
 
 /** Bentuk M3 Expressive yang morph ke bentuk halaman berikutnya, ikonnya ikut berganti. */
 @Composable private fun Hero(page: Int, modifier: Modifier) {
-    val shapes = listOf(MaterialShapes.Sunny, MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Pill)
+    val shapes = listOf(MaterialShapes.Sunny, MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Pill, MaterialShapes.Sunny)
     var from by remember { mutableIntStateOf(page) }
     var to by remember { mutableIntStateOf(page) }
     val t = remember { Animatable(1f) }
@@ -197,7 +200,7 @@ import kotlin.math.roundToInt
         AnimatedContent(page, Modifier.fillMaxSize(.45f), transitionSpec = {
             (fadeIn(tween(250, 100)) + scaleIn(tween(350, 100, Smooth), initialScale = .5f)) togetherWith (fadeOut(tween(100)) + scaleOut(tween(200), targetScale = .5f))
         }, label = "icon") {
-            Icon(listOf(Icons.Rounded.WavingHand, Icons.Rounded.DirectionsRun, Icons.Rounded.TwoWheeler, Icons.Rounded.LocalGasStation)[it], null,
+            Icon(listOf(Icons.Rounded.WavingHand, Icons.Rounded.DirectionsRun, Icons.Rounded.TwoWheeler, Icons.Rounded.LocalGasStation, Icons.Rounded.Watch)[it], null,
                 Modifier.fillMaxSize(), tint = MaterialTheme.colorScheme.onPrimaryContainer)
         }
     }
