@@ -110,7 +110,7 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 listOf("Beranda" to Icons.Rounded.Home, "Gas" to Icons.Rounded.Navigation, "Garasi" to Icons.Rounded.TwoWheeler).forEachIndexed { i, (label, icon) ->
                     ToggleButton(checked = tab == i, onCheckedChange = { tab = i }, modifier = Modifier.height(56.dp),
-                        colors = ToggleButtonDefaults.toggleButtonColors(
+                        colors = ToggleButtonDefaults.colors(
                             containerColor = if (i == 1) scheme.primaryContainer else Color.Transparent,
                             contentColor = if (i == 1) scheme.onPrimaryContainer else scheme.onSurfaceVariant)) {
                         Icon(icon, label)
