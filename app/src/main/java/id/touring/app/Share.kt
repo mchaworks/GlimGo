@@ -340,9 +340,9 @@ private fun Modifier.checker() = drawBehind {
         }
         HorizontalPager(pager, Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 40.dp), pageSpacing = 16.dp) { page ->
             val design = designs[page]
-            val image = remember(design, data) { render(c, design, data, if (design.scale > 3) 3 else 2).asImageBitmap() }
+            val image by produceState(null as androidx.compose.ui.graphics.ImageBitmap?, design, data) { value = withContext(Dispatchers.Default) { render(c, design, data, if (design.scale > 3) 3 else 2).asImageBitmap() } }
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)).checker()) {
-                Image(image, design.label, Modifier.fillMaxSize().padding(20.dp), contentScale = ContentScale.Fit)
+                image?.let { Image(it, design.label, Modifier.fillMaxSize().padding(20.dp), contentScale = ContentScale.Fit) }
                 Text(design.label, Modifier.align(Alignment.TopStart).padding(16.dp), color = Color.White, style = MaterialTheme.typography.labelMedium)
             }
         }

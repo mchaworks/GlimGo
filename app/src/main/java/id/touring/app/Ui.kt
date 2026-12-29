@@ -1,5 +1,9 @@
 package id.touring.app
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.Path
+import androidx.graphics.shapes.Morph
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -28,14 +32,28 @@ import androidx.compose.ui.unit.dp
         }
     }
 
-/** Bentuk yang berputar dan berganti saat diketuk. */
+/** Bentuk yang berputar dan morph saat diketuk. */
 @Composable fun FunShape(size: Dp, turns: Int = 0, content: @Composable () -> Unit) {
     var taps by rememberSaveable { mutableIntStateOf(0) }
     val n = turns + taps
     val turn by animateFloatAsState(n * 135f, MaterialTheme.motionScheme.slowSpatialSpec(), label = "turn")
-    val shape = listOf(MaterialShapes.Sunny, MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf)[n % 3].toShape()
+    val shapes = listOf(MaterialShapes.Sunny, MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf)
+    val morph = remember(n) { Morph(shapes[(n + 2) % 3], shapes[n % 3]) }
+    val t = remember(n) { Animatable(0f) }
+    val spec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
+    LaunchedEffect(n) { t.animateTo(1f, spec) }
+    val color = MaterialTheme.colorScheme.primaryContainer
+    val path = remember { Path() }
     Box(Modifier.size(size).clickable(interactionSource = null, indication = null) { taps++ }, contentAlignment = Alignment.Center) {
-        Surface(Modifier.fillMaxSize().graphicsLayer { rotationZ = turn }, shape = shape, color = MaterialTheme.colorScheme.primaryContainer) {}
+        Canvas(Modifier.fillMaxSize().graphicsLayer { rotationZ = turn }) {
+            val w = this.size.width; val h = this.size.height
+            path.rewind()
+            morph.asCubics(t.value).forEachIndexed { i, c ->
+                if (i == 0) path.moveTo(c.anchor0X * w, c.anchor0Y * h)
+                path.cubicTo(c.control0X * w, c.control0Y * h, c.control1X * w, c.control1Y * h, c.anchor1X * w, c.anchor1Y * h)
+            }
+            drawPath(path, color)
+        }
         content()
     }
 }

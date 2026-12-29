@@ -37,9 +37,10 @@ fun Modifier.source(b: Backdrop) = onGloballyPositioned { b.origin = it.position
     if (Build.VERSION.SDK_INT < 31) return clip(shape).background(tint.copy(alpha = .96f))
     val blurred = rememberGraphicsLayer()
     var at by remember { mutableStateOf(Offset.Zero) }
+    val px = with(androidx.compose.ui.platform.LocalDensity.current) { radius.toPx() }
+    val effect = remember(px) { BlurEffect(px, px, TileMode.Clamp) }
     return onGloballyPositioned { at = it.positionInRoot() }.clip(shape).drawBehind {
-        val px = radius.toPx()
-        blurred.renderEffect = BlurEffect(px, px, TileMode.Clamp)
+        blurred.renderEffect = effect
         blurred.record { translate(b.origin.x - at.x, b.origin.y - at.y) { drawLayer(b.layer) } }
         drawLayer(blurred)
         drawRect(tint)

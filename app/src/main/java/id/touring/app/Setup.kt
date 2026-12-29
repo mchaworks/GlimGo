@@ -75,11 +75,14 @@ import kotlin.math.roundToInt
             (slideInHorizontally(motion.defaultSpatialSpec<IntOffset>()) { dir * it } + fadeIn()) togetherWith
                 (slideOutHorizontally(motion.defaultSpatialSpec<IntOffset>()) { -dir * it } + fadeOut())
         }, label = "step") { s ->
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Hero(s, Modifier.sharedElement(rememberSharedContentState("hero"), this@AnimatedContent).size(if (s == 0) 160.dp else 112.dp))
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+            val short = maxHeight < 560.dp
+            val hero = (maxHeight * .22f).coerceIn(64.dp, 160.dp)
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = if (short) 4.dp else 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (short) 8.dp else 16.dp)) {
+                Hero(s, Modifier.sharedElement(rememberSharedContentState("hero"), this@AnimatedContent).size(if (s == 0) hero else hero * .8f))
                 Text(listOf("Nama kamu", "Olahraga kamu", "Motor kamu", "Bensin motormu")[s],
-                    style = MaterialTheme.typography.displaySmallEmphasized, textAlign = TextAlign.Center)
+                    style = if (short) MaterialTheme.typography.headlineMediumEmphasized else MaterialTheme.typography.displaySmallEmphasized, textAlign = TextAlign.Center)
                 Text(listOf("Dipakai untuk sapaan di beranda.", "Pilih yang mau kamu catat. Boleh lebih dari satu.", "Ketik atau pilih nama motormu.", "Isi kira-kira saja. Tidak tahu? Langsung tekan Selesai.")[s],
                     style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
                 when (s) {
@@ -107,7 +110,7 @@ import kotlin.math.roundToInt
                         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.tertiaryContainer) {
                             Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("Sekali full bisa sekitar")
-                                Text("%.0f km".format(tank * kmpl), style = MaterialTheme.typography.displayLargeEmphasized)
+                                Text("%.0f km".format(tank * kmpl), style = if (short) MaterialTheme.typography.displaySmallEmphasized else MaterialTheme.typography.displayLargeEmphasized)
                             }
                         }
                         Gauge("Tangki %.1f liter".format(tank), tank, 2f..30f) { tank = (it * 2).roundToInt() / 2f }
@@ -115,6 +118,7 @@ import kotlin.math.roundToInt
                     }
                 }
             }
+        }
         }
         }
         if (step == pages.lastIndex) Text("Setelah ini app minta izin lokasi untuk merekam rute. Boleh ditolak dulu.", style = MaterialTheme.typography.bodySmall)

@@ -1,5 +1,6 @@
 package id.touring.app
 
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.AnimatedVisibility
 import java.time.Instant
@@ -58,7 +59,7 @@ private fun share(c: Context, text: String) =
     val glass = rememberBackdrop()
     Scaffold(
         containerColor = bg,
-        topBar = { Header(title, subtitle, Modifier.glass(glass, RectangleShape, bg.copy(alpha = .7f)), back) },
+        topBar = { Header(title, subtitle, Modifier.glass(glass, HeaderShape, bg.copy(alpha = .7f)), back) },
     ) { pad ->
         LazyColumn(Modifier.fillMaxSize().source(glass).background(bg), contentPadding = PaddingValues(
             start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 112.dp), content = content)
@@ -73,10 +74,10 @@ private fun share(c: Context, text: String) =
     var from by rememberSaveable { mutableIntStateOf(0) }
     val now = System.currentTimeMillis()
     fun within(days: Int) = trips.filter { it.date > now - days * 86_400_000L }
-    val shown = (when (filter) { 1 -> within(7); 2 -> within(30); else -> trips }).filter { (kind < 0 || it.type == kind) && (from == 0 || category(it) == from) }
+    val shown = remember(trips, filter, kind, from) { (when (filter) { 1 -> within(7); 2 -> within(30); else -> trips }).filter { (kind < 0 || it.type == kind) && (from == 0 || category(it) == from) } }
     val today = LocalDate.now()
     fun day(t: Trip) = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault()).toLocalDate()
-    val week = trips.filter { it.type == 0 && day(it) > today.minusDays(7) }
+    val week = remember(trips, today) { trips.filter { it.type == 0 && day(it) > today.minusDays(7) } }
     val weekKm = week.sumOf { it.km }
     val range = prefs.number("tank") * prefs.number("kmpl")
     val used = if (range > 0) (weekKm / range).toFloat() else 0f
@@ -97,7 +98,7 @@ private fun share(c: Context, text: String) =
         item { sync() }
         item { Segments(listOf("Aktivitas", "Statistik"), view, Modifier.padding(vertical = 12.dp)) { view = it } }
         if (view == 1) {
-            item { Dashboard(trips) }
+            item { Box(Modifier.animateItem()) { Dashboard(trips) } }
         } else {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -115,7 +116,7 @@ private fun share(c: Context, text: String) =
                 }
             }
             if (view == 0 && shown.size > 1) item {
-                val longest = shown.sortedByDescending { it.km }.take(6)
+                val longest = remember(shown) { shown.sortedByDescending { it.km }.take(6) }
                 Text("Paling jauh", Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.titleLargeEmphasized)
                 key(longest.size) {
                     HorizontalMultiBrowseCarousel(state = rememberCarouselState { longest.size }, preferredItemWidth = 220.dp,
@@ -140,10 +141,10 @@ private fun share(c: Context, text: String) =
             if (view == 0) itemsIndexed(shown, key = { _, t -> t.date }) { i, t ->
                 SegmentedListItem(
                     onClick = { open(t) }, shapes = ListItemDefaults.segmentedShapes(i, shown.size),
-                    modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap),
+                    modifier = Modifier.animateItem().padding(bottom = ListItemDefaults.SegmentedGap),
                     leadingContent = { ShapeIcon(MaterialShapes.Cookie9Sided.toShape(), 56) { Trace(t.pts, Modifier.size(36.dp)) } },
                     supportingContent = { Text("${sport(t.type).label + if (sport(t.type).foot) " ${pace(runMs(t), t.km)}/km" else ""}${if (t.imported) " · ${sourceName(t)}" else ""} · ${date(t.date)} · ${clock(t.sec)}") },
-                ) { Text((if (t.title.isBlank()) "" else "${t.title} · ") + "%.1f km".format(t.km), style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1) }
+                ) { Text((if (t.title.isBlank()) "" else "${t.title} · ") + "%.1f km".format(t.km), Modifier.shared("km${t.date}"), style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1) }
             }
         }
     }
@@ -170,15 +171,15 @@ private fun share(c: Context, text: String) =
         if (uri != null) runCatching { c.contentResolver.openOutputStream(uri)!!.use { it.write(gpx(t).toByteArray()) } }
             .onFailure { Toast.makeText(c, "Gagal menyimpan GPX", Toast.LENGTH_LONG).show() }
     }
-    if (sharing) { ShareScreen(t) { sharing = false }; return }
+    androidx.compose.animation.AnimatedVisibility(sharing, Modifier.zIndex(1f), enter = androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.slideOutVertically { it } + androidx.compose.animation.fadeOut()) { Surface { ShareScreen(t) { sharing = false } } }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         Box(Modifier.fillMaxWidth().weight(1f)) {
             val back = rememberBackdrop()
             Map(line = t.pts, fit = t.pts, modifier = Modifier.fillMaxSize(), backdrop = back)
-            Header(t.title.ifBlank { sport(t.type).label }, date(t.date), Modifier.glass(back, RectangleShape), close)
+            Header(t.title.ifBlank { sport(t.type).label }, date(t.date), Modifier.glass(back, HeaderShape), close)
         }
         Column(Modifier.weight(1.4f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("%.1f km".format(t.km), style = MaterialTheme.typography.displayLargeEmphasized)
+            Text("%.1f km".format(t.km), Modifier.shared("km${t.date}"), style = MaterialTheme.typography.displayLargeEmphasized)
             if (t.title.isNotBlank()) Text(t.title, style = MaterialTheme.typography.headlineSmallEmphasized)
             if (t.desc.isNotBlank()) Text(t.desc)
             Text(date(t.date) + if (t.isPublic) " · Publik" else " · Pribadi")

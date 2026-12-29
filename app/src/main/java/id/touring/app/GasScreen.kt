@@ -1,5 +1,10 @@
 package id.touring.app
 
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.ui.platform.LocalFocusManager
+
 import androidx.compose.foundation.shape.CircleShape
 import android.annotation.SuppressLint
 import android.content.*
@@ -40,7 +45,8 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
-    var route by remember { mutableStateOf(emptyList<GeoPoint>()) }
+    var route by Nav.route
+    var steps by Nav.steps
     var busy by remember { mutableStateOf(false) }
     var tick by remember { mutableIntStateOf(0) }
     val running = Ride.state == 1
@@ -61,41 +67,97 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
         val from = Ride.here ?: return say("Posisi belum dapat. Tekan Mulai di tempat terbuka.")
         busy = true
         scope.launch {
-            runCatching { withContext(Dispatchers.IO) { find()?.let { fetchRoute(from, it) } } }
-                .onSuccess { if (it == null) say("Tempat tidak ditemukan") else route = it }
+            runCatching { withContext(Dispatchers.IO) { find()?.let { fetchRoute(from, it, Ride.type) } } }
+                .onSuccess { if (it == null) say("Tempat tidak ditemukan") else { route = it.points; steps = it.steps } }
                 .onFailure { say("Rute gagal dimuat, cek internet") }
             busy = false
         }
     }
-    fun search() {
-        if (query.isBlank()) return
-        @Suppress("DEPRECATION")
-        go { Geocoder(c).getFromLocationName(query, 1)?.firstOrNull()?.let { GeoPoint(it.latitude, it.longitude) } }
+    val focus = LocalFocusManager.current
+    var results by remember { mutableStateOf<List<Place>?>(null) }
+    var picked by rememberSaveable { mutableStateOf("") }
+    var dest by rememberSaveable { mutableStateOf("") }
+    suspend fun lookup(q: String) {
+        busy = true
+        results = withContext(Dispatchers.IO) {
+            runCatching { places(q, Ride.here) }.getOrDefault(emptyList()).ifEmpty {
+                @Suppress("DEPRECATION")
+                runCatching { Geocoder(c).getFromLocationName(q, 3).orEmpty().map { Place(it.getAddressLine(0) ?: q, "", GeoPoint(it.latitude, it.longitude)) } }.getOrDefault(emptyList())
+            }
+        }
+        busy = false
     }
+    LaunchedEffect(query) {
+        if (query.length < 3 || query == picked) { results = null; busy = false }
+        else { delay(600); lookup(query) }
+    }
+    fun search() { if (query.isNotBlank()) { picked = ""; scope.launch { lookup(query) } } }
+    fun pick(p: Place) {
+        picked = p.name; query = p.name; results = null; focus.clearFocus()
+        dest = "${p.point.latitude},${p.point.longitude}"
+        go { p.point }
+    }
+    fun maps(to: String) {
+        val mode = if (sport(Ride.type).foot) "walking" else if (sport(Ride.type) == Sport.Sepeda) "bicycling" else "two-wheeler"
+        runCatching { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/dir/?api=1&destination=${Uri.encode(to)}&travelmode=$mode"))) }
+            .onFailure { say("Tidak bisa membuka Google Maps") }
+    }
+    BackHandler(results != null) { results = null }
     val here = Ride.here
     val total = remember(route) { length(route) }
-    val left = remember(here, route) { if (here == null || route.size < 2) null else length(route.drop(route.indices.minBy { route[it].distanceToAsDouble(here) })) }
+    val at = remember(here, route) { here?.let { progress(route, it) } }
+    val left = at?.left
+    val guiding = running && here != null && at != null && steps.isNotEmpty()
     val trail = remember(Ride.pts.size) { Ride.pts.toList() }
 
     val back = rememberBackdrop()
     val scheme = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize()) {
         Map(backdrop = back, line = trail, route = route, here = here, fit = if (Ride.state == 0) route else emptyList(),
-            modifier = Modifier.fillMaxSize(), controls = true, top = headPx, bottom = footPx, hold = { p -> go { p } })
+            modifier = Modifier.fillMaxSize(), controls = true, top = headPx, bottom = footPx, hold = { p -> dest = "${p.latitude},${p.longitude}"; go { p } })
+        if (guiding) TurnBanner(route, steps, here!!, at!!, Modifier.onSizeChanged { headPx = it.height }.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp))
+        else Column {
         Surface(Modifier.onSizeChanged { headPx = it.height }.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().glass(back, CircleShape),
             shape = CircleShape, color = Color.Transparent, contentColor = scheme.onSurface) {
             Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextField(query, { query = it }, Modifier.weight(1f), singleLine = true,
-                    placeholder = { Text("Mau ke mana?") },
+                    placeholder = { Text("Telusuri di sini") },
+                    leadingIcon = { Icon(Icons.Rounded.Place, null, tint = scheme.primary) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { search() }),
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                         focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
-                if (route.isNotEmpty()) FilledTonalIconButton(onClick = { route = emptyList() }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.padding(end = 8.dp).size(48.dp)) { Icon(Icons.Rounded.Close, "Hapus rute") }
+                if (query.isNotEmpty() || route.isNotEmpty()) FilledTonalIconButton(onClick = { query = ""; picked = ""; dest = ""; results = null; Nav.clear() }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.padding(end = 8.dp).size(48.dp)) { Icon(Icons.Rounded.Close, "Hapus") }
                 if (busy) ContainedLoadingIndicator(Modifier.size(48.dp))
                 else FilledIconButton(onClick = { search() }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Search, "Cari rute") }
             }
+        }
+        val found = results
+        if (found == null) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (dest.isNotEmpty()) ElevatedAssistChip(onClick = { maps(dest) }, label = { Text("Navigasi di Google Maps") },
+                leadingIcon = { Icon(Icons.Rounded.Navigation, null, Modifier.size(18.dp)) }, shape = CircleShape)
+            listOf("SPBU", "Rumah makan", "Bengkel", "Masjid").forEach {
+                ElevatedAssistChip(onClick = { picked = ""; query = it }, label = { Text(it) }, shape = CircleShape)
+            }
+        }
+        else Surface(Modifier.padding(horizontal = 12.dp).fillMaxWidth().heightIn(max = 320.dp), shape = PanelShape, color = scheme.surfaceContainerHigh) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+                found.forEach { p ->
+                    val away = Ride.here?.let { "%.1f km".format(it.distanceToAsDouble(p.point) / 1000) }
+                    Row(Modifier.fillMaxWidth().clickable { pick(p) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Icon(Icons.Rounded.Place, null)
+                        Column {
+                            Text(p.name, maxLines = 1, style = MaterialTheme.typography.titleMedium)
+                            Text(listOfNotNull(away, p.area.ifEmpty { null }).joinToString(" · "), maxLines = 1, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                if (found.isEmpty()) Text("Belum ada di peta. Coba Google Maps, atau tahan lama titiknya di peta.", Modifier.padding(16.dp))
+                TextButton(onClick = { maps(query) }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Cari di Google Maps") }
+            }
+        }
         }
         val bottom by animateDpAsState(if (running) 12.dp else 92.dp, label = "bottom")
         Surface(Modifier.align(Alignment.BottomCenter).onSizeChanged { footPx = it.height }.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = bottom.coerceAtLeast(0.dp)).fillMaxWidth().glass(back, PanelShape),
@@ -103,7 +165,12 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val secs = remember(tick, Ride.state) { Ride.seconds() }
                 val speed by animateFloatAsState((Ride.speed / 140f).coerceIn(0f, 1f), label = "speed")
-                if (Ride.state == 0) SportPicker(Ride.type) { Ride.type = it }
+                if (Ride.state == 0) SportPicker(Ride.type) {
+                    Ride.type = it
+                    // jenis olahraga ganti: hitung ulang rute yang sudah ada
+                    val to = dest.split(",").mapNotNull { n -> n.toDoubleOrNull() }
+                    if (route.isNotEmpty() && to.size == 2) go { GeoPoint(to[0], to[1]) }
+                }
                 if (Ride.state != 0) Text("Gerak ${clock(Ride.moving / 1000)} · Berhenti ${clock((secs - Ride.moving / 1000).coerceAtLeast(0))} · rata-rata " +
                     (if (sport(Ride.type).foot) "${pace(Ride.moving, Ride.km)} /km" else "${if (Ride.moving > 0) (Ride.km * 3_600_000 / Ride.moving).toInt() else 0} km/jam") +
                     (if (running) if (Ride.gps()) " · GPS OK" else " · mencari GPS" else ""), style = MaterialTheme.typography.labelLarge)

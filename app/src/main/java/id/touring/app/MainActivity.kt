@@ -41,7 +41,7 @@ class MainActivity : ComponentActivity() {
             val dark = isSystemInDarkTheme()
             val colors = if (Build.VERSION.SDK_INT >= 31) { if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this) }
                 else if (dark) darkColorScheme() else expressiveLightColorScheme()
-            MaterialExpressiveTheme(colorScheme = colors, motionScheme = MotionScheme.expressive(), typography = glimTypography()) { Surface(Modifier.fillMaxSize()) { App() } }
+            MaterialExpressiveTheme(colorScheme = colors, motionScheme = MotionScheme.expressive(), typography = glimTypography(), shapes = AppShapes) { Surface(Modifier.fillMaxSize()) { App() } }
         }
     }
 }
@@ -55,8 +55,13 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
     val prefs = remember { c.getSharedPreferences("user", 0) }
     var setup by rememberSaveable { mutableStateOf(!prefs.contains("name")) }
     var intro by rememberSaveable { mutableStateOf(!prefs.getBoolean("intro", false)) }
-    if (intro) Intro { prefs.edit().putBoolean("intro", true).apply(); intro = false }
-    else if (setup) Setup(prefs) { setup = false } else Home(prefs) { setup = true }
+    AnimatedContent(if (intro) 0 else if (setup) 1 else 2, transitionSpec = { (fadeIn() + scaleIn(initialScale = .94f)) togetherWith fadeOut() }, label = "app") { screen ->
+        when (screen) {
+            0 -> Intro { prefs.edit().putBoolean("intro", true).apply(); intro = false }
+            1 -> Setup(prefs) { setup = false }
+            else -> Home(prefs) { setup = true }
+        }
+    }
 }
 
 /** Ikon di dalam bentuk MaterialShapes. */
@@ -81,7 +86,7 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
             (slideInHorizontally(motion.defaultSpatialSpec<IntOffset>()) { dir * it / 3 } + fadeIn()) togetherWith fadeOut()
         }, label = "tab") { t ->
             when (t) {
-                0 -> AnimatedContent(open, label = "trip", contentKey = { it?.date }) { trip ->
+                0 -> SharedTransitionLayout { AnimatedContent(open, label = "trip", contentKey = { it?.date }) { trip -> CompositionLocalProvider(LocalShared provides this@SharedTransitionLayout, LocalVisibility provides this@AnimatedContent) {
                     if (trip == null) Feed(prefs, trips, { open = it }, { tab = 1 }) {
                         HealthSync(trips) { next ->
                             Store.save(c, next).also { ok -> if (ok) trips = next }
@@ -95,7 +100,7 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
                         if (Store.save(c, next)) { trips = next; open = null }
                         else Toast.makeText(c, "Gagal menghapus, data tetap aman", Toast.LENGTH_LONG).show()
                     }
-                }
+                } } }
                 1 -> Gas { trip ->
                     val next = listOf(trip) + trips
                     Store.save(c, next).also { ok -> if (ok) { trips = next; tab = 0 } }
@@ -106,7 +111,7 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
         AnimatedVisibility(open == null && !riding, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp),
             enter = slideInVertically { it * 2 }, exit = slideOutVertically { it * 2 }) {
             val scheme = MaterialTheme.colorScheme
-            Row(Modifier.glass(back, CircleShape, scheme.surfaceContainerHigh.copy(alpha = .55f), 36.dp).padding(8.dp),
+            Row(Modifier.glass(back, CircleShape, scheme.surfaceContainerHigh.copy(alpha = .55f), 24.dp).padding(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 listOf("Beranda" to Icons.Rounded.Home, "Gas" to Icons.Rounded.Navigation, "Garasi" to Icons.Rounded.TwoWheeler).forEachIndexed { i, (label, icon) ->
                     ToggleButton(checked = tab == i, onCheckedChange = { tab = i }, modifier = Modifier.height(56.dp),

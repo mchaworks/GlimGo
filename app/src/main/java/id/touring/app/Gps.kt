@@ -156,12 +156,37 @@ object Store {
     }.isSuccess
 }
 
-/** Rute motor dari server publik Valhalla (FOSSGIS). */
-fun fetchRoute(a: GeoPoint, b: GeoPoint): List<GeoPoint> {
-    val q = """{"locations":[{"lat":${a.latitude},"lon":${a.longitude}},{"lat":${b.latitude},"lon":${b.longitude}}],"costing":"motorcycle","costing_options":{"motorcycle":{"use_highways":0,"use_tolls":0}}}"""
+class Place(val name: String, val area: String, val point: GeoPoint)
+
+/** Pencarian tempat OpenStreetMap (Photon), diutamakan yang dekat. */
+fun places(q: String, near: GeoPoint?): List<Place> {
+    val bias = near?.let { "&lat=${it.latitude}&lon=${it.longitude}" } ?: ""
+    val c = URL("https://photon.komoot.io/api/?limit=6&q=" + URLEncoder.encode(q, "UTF-8") + bias).openConnection()
+    c.setRequestProperty("User-Agent", "Glimgo/0.3"); c.connectTimeout = 8000; c.readTimeout = 8000
+    val a = JSONObject(c.getInputStream().bufferedReader().readText()).getJSONArray("features")
+    return List(a.length()) { i ->
+        val f = a.getJSONObject(i); val p = f.getJSONObject("properties"); val g = f.getJSONObject("geometry").getJSONArray("coordinates")
+        Place(p.optString("name", p.optString("street", q)),
+            listOf("city", "county", "state").map { p.optString(it) }.filter { it.isNotEmpty() }.distinct().joinToString(", "),
+            GeoPoint(g.getDouble(1), g.getDouble(0)))
+    }
+}
+
+/** Rute dari server publik Valhalla (FOSSGIS), sesuai jenis olahraga. */
+fun fetchRoute(a: GeoPoint, b: GeoPoint, type: Int): Route {
+    val mode = if (sport(type).foot) "pedestrian" else if (sport(type) == Sport.Sepeda) "bicycle" else "motorcycle"
+    val options = if (mode == "motorcycle") ""","costing_options":{"motorcycle":{"use_highways":0,"use_tolls":0}}""" else ""
+    val q = """{"locations":[{"lat":${a.latitude},"lon":${a.longitude}},{"lat":${b.latitude},"lon":${b.longitude}}],"costing":"$mode"$options}"""
     val c = URL("https://valhalla1.openstreetmap.de/route?json=" + URLEncoder.encode(q, "UTF-8")).openConnection()
     c.setRequestProperty("User-Agent", "Glimgo/0.3"); c.connectTimeout = 10000; c.readTimeout = 20000
-    val s = JSONObject(c.getInputStream().bufferedReader().readText()).getJSONObject("trip").getJSONArray("legs").getJSONObject(0).getString("shape")
+    val leg = JSONObject(c.getInputStream().bufferedReader().readText()).getJSONObject("trip").getJSONArray("legs").getJSONObject(0)
+    val s = leg.getString("shape")
+    val m = leg.getJSONArray("maneuvers")
+    // manuver pertama hanya "mulai jalan", jadi dilewati
+    val steps = (1 until m.length()).map { k ->
+        val x = m.getJSONObject(k)
+        Step(x.getInt("type"), x.optJSONArray("street_names")?.optString(0).orEmpty(), x.getInt("begin_shape_index"))
+    }
     var i = 0
     fun next(): Int {
         var shift = 0; var r = 0; var v: Int
@@ -171,7 +196,7 @@ fun fetchRoute(a: GeoPoint, b: GeoPoint): List<GeoPoint> {
     var lat = 0; var lon = 0
     val out = mutableListOf<GeoPoint>()
     while (i < s.length) { lat += next(); lon += next(); out.add(GeoPoint(lat / 1e6, lon / 1e6)) }
-    return out
+    return Route(out, steps)
 }
 
 fun gpx(t: Trip): String = buildString {
