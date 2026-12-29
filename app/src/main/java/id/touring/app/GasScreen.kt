@@ -87,6 +87,7 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
         }
         busy = false
     }
+    LaunchedEffect(Incoming.text) { Incoming.text?.let { picked = ""; query = it; Incoming.text = null } }
     LaunchedEffect(query) {
         if (query.length < 3 || query == picked) { results = null; busy = false }
         else { delay(600); lookup(query) }
@@ -187,7 +188,7 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
                 }
                 if (running && !Ride.gps()) Text("Mencari GPS…", Modifier.padding(horizontal = 4.dp), color = scheme.error, style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(Modifier.weight(1.2f).height(128.dp), shape = ControlShape, color = scheme.primaryContainer.copy(alpha = .8f)) {
+                    Surface(Modifier.weight(1.2f).height(128.dp), shape = ControlShape, color = scheme.primaryContainer) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
                             Text(if (!sport(Ride.type).foot) "${Ride.speed}" else if (Ride.mps >= GpsFilter.RUN_STILL) pace((1_000_000 / Ride.mps).toLong(), 1.0) else "--:--", style = MaterialTheme.typography.displayLargeEmphasized, maxLines = 1)
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -242,7 +243,7 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
 }
 
 @Composable private fun Stat(value: String, label: String) =
-    Surface(Modifier.fillMaxWidth().height(60.dp), shape = ControlShape, color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .6f)) {
+    Surface(Modifier.fillMaxWidth().height(60.dp), shape = ControlShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
         Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.Center) {
             Text(value, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1)
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

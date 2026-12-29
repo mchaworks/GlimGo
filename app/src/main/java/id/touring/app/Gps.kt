@@ -162,8 +162,33 @@ object Store {
 
 class Place(val name: String, val area: String, val point: GeoPoint)
 
+/** Titik dari teks bagikan/link Google Maps, atau koordinat "-0.95, 100.35". */
+fun fromGoogle(q: String): Place? {
+    val link = Regex("""https://(maps\.app\.goo\.gl|goo\.gl/maps|(www\.|maps\.)?google\.[a-z.]+/maps)\S*""").find(q)?.value
+    val pairs = listOf("""!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)""", """[?&](?:q|query|destination)=(-?\d+\.\d+)(?:,|%2C)\+?(-?\d+\.\d+)""",
+        """/(?:search|place|dir)/(-?\d+\.\d+),\+?(-?\d+\.\d+)""", """@(-?\d+\.\d+),(-?\d+\.\d+)""").map { Regex(it) }
+    fun point(text: String) = pairs.firstNotNullOfOrNull { it.find(text) }?.let { GeoPoint(it.groupValues[1].toDouble(), it.groupValues[2].toDouble()) }
+    val plain = Regex("""^\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*$""").find(q)
+    val found = if (plain != null) GeoPoint(plain.groupValues[1].toDouble(), plain.groupValues[2].toDouble())
+    else if (link != null) point(link) ?: runCatching {
+        // link pendek: ikuti pengalihannya, lalu cari koordinat di alamat atau isi halaman
+        val c = URL(link).openConnection()
+        c.connectTimeout = 8000; c.readTimeout = 8000
+        val body = c.getInputStream().bufferedReader().readText()
+        point(c.url.toString()) ?: point(body)
+    }.getOrNull()
+    else null
+    if (found == null) return null
+    val name = q.substringBefore("https://").trim().lineSequence().firstOrNull().orEmpty()
+    return Place(if (plain == null && name.isNotEmpty()) name else "Titik dari Google Maps", "Google Maps", found)
+}
+
+/** Teks yang dibagikan dari aplikasi lain, menunggu dipakai di kolom cari. */
+object Incoming { var text by androidx.compose.runtime.mutableStateOf<String?>(null) }
+
 /** Pencarian tempat OpenStreetMap (Photon), diutamakan yang dekat. */
 fun places(q: String, near: GeoPoint?): List<Place> {
+    fromGoogle(q)?.let { return listOf(it) }
     val bias = near?.let { "&lat=${it.latitude}&lon=${it.longitude}" } ?: ""
     val c = URL("https://photon.komoot.io/api/?limit=6&q=" + URLEncoder.encode(q, "UTF-8") + bias).openConnection()
     c.setRequestProperty("User-Agent", "Glimgo/0.3"); c.connectTimeout = 8000; c.readTimeout = 8000

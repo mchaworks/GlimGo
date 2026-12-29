@@ -2,6 +2,9 @@ package id.touring.app
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import android.graphics.Paint
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.core.*
@@ -32,7 +35,6 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import org.osmdroid.util.GeoPoint
-import androidx.compose.ui.graphics.luminance
 
 private class MapColors(val land: Int, val water: Int, val green: Int, val block: Int, val road: Int, val edge: Int,
     val text: Int, val accent: Int, val soft: Int, val helmet: Int)
@@ -45,14 +47,16 @@ private class Pose { var moved = false; var at: GeoPoint? = null; var angle = 0f
     top: Int, bottom: Int, modifier: Modifier, hold: (GeoPoint) -> Unit) {
     val c = LocalContext.current
     val s = MaterialTheme.colorScheme
-    val dark = s.surface.luminance() < 0.5f
+    // semua warna peta diturunkan dari tema app
     val colors = remember(s) {
-        fun col(night: Long, day: Long) = (if (dark) night else day).toInt()
-        // urutan: darat, air, hijau, bangunan, jalan, tepi, teks
-        MapColors(col(0xFF1C1E21, 0xFFF4F3EF), col(0xFF17344A, 0xFFAAD3EE), col(0xFF1F2B23, 0xFFDDEBD5),
-            col(0xFF282B2F, 0xFFE6E3DD), col(0xFF6B7078, 0xFFFFFFFF), col(0xFF0F1012, 0xFFBDB8AF), col(0xFFE8E8E8, 0xFF333333),
+        fun mix(a: Color, b: Color, t: Float) = lerp(a, b, t).toArgb()
+        // urutan: darat, air, hijau, bangunan, jalan, tepi, teks, aksen, lembut, jejak
+        MapColors(s.surfaceContainer.toArgb(), mix(s.surfaceContainer, s.secondary, .28f), mix(s.surfaceContainer, s.tertiary, .12f),
+            s.surfaceContainerHighest.toArgb(), mix(s.surfaceContainer, s.onSurface, .30f), s.outlineVariant.toArgb(), s.onSurfaceVariant.toArgb(),
             s.primary.toArgb(), s.primaryContainer.toArgb(), s.tertiary.toArgb())
     }
+    val onAccent = s.onPrimary.toArgb()
+    val density = LocalDensity.current.density
     val size = with(LocalDensity.current) { 72.dp.roundToPx() }
     val onHold by rememberUpdatedState(hold)
     var scene by remember { mutableStateOf<Scene?>(null) }
@@ -103,7 +107,9 @@ private class Pose { var moved = false; var at: GeoPoint? = null; var angle = 0f
                 stroke("route-edge", "route", colors.soft, 16f)
                 stroke("route-line", "route", colors.accent, 10f)
                 stroke("trail-line", "trail", colors.helmet, 5f)
-                style.addImage("me", arrow(size))
+                style.addImage("me", arrow(size, colors.accent, onAccent))
+                map.uiSettings.setCompassImage(BitmapDrawable(c.resources, compass((48 * density).toInt(), colors.block, colors.accent, colors.text)))
+                map.uiSettings.setAttributionTintColor(colors.accent)
                 val icon = SymbolLayer("me-icon", "me").withProperties(PropertyFactory.iconImage("me"),
                     PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true),
                     PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
@@ -132,6 +138,8 @@ private class Pose { var moved = false; var at: GeoPoint? = null; var angle = 0f
         val old = now.map.cameraPosition.zoom
         val from = if (old < 14) zoom else old
         val lead = ((view.height - top - bottom) * 0.35).coerceAtLeast(0.0)
+        // kompas di bawah kolom cari, tidak menabrak status bar
+        now.map.uiSettings.setCompassMargins(0, top + (8 * density).toInt(), (16 * density).toInt(), 0)
         now.map.uiSettings.setAttributionMargins(16, 0, 0, bottom + 8)
         Animatable(0f).animateTo(1f, tween(950, easing = LinearEasing)) {
             val p = GeoPoint(start.latitude + (target.latitude - start.latitude) * value,
@@ -184,13 +192,27 @@ private fun routeHeading(route: List<GeoPoint>, at: GeoPoint): Float? {
 }
 
 /** Panah navigasi menghadap ke utara; diputar mengikuti arah jalan. */
-private fun arrow(size: Int): Bitmap {
+private fun arrow(size: Int, fill: Int, mark: Int): Bitmap {
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap).apply { scale(size / 100f, size / 100f) }
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    paint.color = 0xFFFFFFFF.toInt(); canvas.drawCircle(50f, 50f, 46f, paint)
-    paint.color = 0xFF1A73E8.toInt(); canvas.drawCircle(50f, 50f, 39f, paint)
-    paint.color = 0xFFFFFFFF.toInt()
+    paint.color = mark; canvas.drawCircle(50f, 50f, 46f, paint)
+    paint.color = fill; canvas.drawCircle(50f, 50f, 39f, paint)
+    paint.color = mark
     canvas.drawPath(android.graphics.Path().apply { moveTo(50f, 18f); lineTo(73f, 72f); lineTo(50f, 60f); lineTo(27f, 72f); close() }, paint)
+    return bitmap
+}
+
+/** Kompas bulat sewarna tema: jarum utara pakai warna utama. */
+private fun compass(size: Int, back: Int, north: Int, south: Int): Bitmap {
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap).apply { scale(size / 100f, size / 100f) }
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.color = back; canvas.drawCircle(50f, 50f, 50f, paint)
+    fun needle(tip: Float, color: Int) {
+        paint.color = color
+        canvas.drawPath(android.graphics.Path().apply { moveTo(50f, tip); lineTo(63f, 50f); lineTo(37f, 50f); close() }, paint)
+    }
+    needle(14f, north); needle(86f, south)
     return bitmap
 }

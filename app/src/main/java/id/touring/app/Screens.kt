@@ -65,7 +65,7 @@ private fun share(c: Context, text: String) =
     }
     Scaffold(
         containerColor = bg,
-        topBar = { Header(title, subtitle, Modifier.glass(glass, HeaderShape, bg.copy(alpha = .7f)), back) },
+        topBar = { Header(title, subtitle, Modifier.glass(glass, HeaderShape, bg), back) },
     ) { pad ->
         LazyColumn(Modifier.fillMaxSize().graphicsLayer { alpha = enter.value; translationY = (1 - enter.value) * 40.dp.toPx()
             val soft = (1 - enter.value) * 14.dp.toPx()

@@ -1,11 +1,16 @@
 package id.touring.app
 
 import android.animation.*
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.HapticFeedbackConstants
+import android.view.View
 import android.view.animation.LinearInterpolator
 import android.view.animation.PathInterpolator
 import android.window.SplashScreenView
@@ -30,6 +35,19 @@ fun settle(t: Float, damping: Float, freq: Float): Float {
 
 private const val FLIGHT = 780f // ms
 
+/** Lebar lingkaran yang benar-benar tergambar (tiap HP bisa beda), diukur dari pikselnya. */
+private fun circleWidth(icon: View): Float {
+    val fallback = icon.width * 2f / 3f
+    return runCatching {
+        val shot = Bitmap.createBitmap(icon.width, icon.height, Bitmap.Config.ARGB_8888)
+        icon.draw(Canvas(shot))
+        val y = shot.height / 2
+        val solid = (0 until shot.width).filter { shot.getPixel(it, y) ushr 24 > 127 }
+        shot.recycle()
+        if (solid.isEmpty()) fallback else (solid.last() - solid.first() + 1).toFloat()
+    }.getOrDefault(fallback)
+}
+
 @android.annotation.TargetApi(31)
 fun splashExit(view: SplashScreenView) {
     var waited = 0
@@ -42,7 +60,7 @@ fun splashExit(view: SplashScreenView) {
         Splash.flying = true
         val at = IntArray(2); icon.getLocationInWindow(at)
         val dx = to.center.x - at[0] - icon.width / 2f; val dy = to.center.y - at[1] - icon.height / 2f
-        val end = to.width / (icon.width * 2f / 3f)
+        val end = to.width / circleWidth(icon)
         val ease = PathInterpolator(.62f, 0f, .2f, 1f)
         fun progress(ms: Float) = ease.getInterpolation(((ms - 100f) / (FLIGHT - 100f)).coerceIn(0f, 1f))
         // lintasan Bezier: naik dulu, lalu membelok ke tujuan
@@ -73,15 +91,22 @@ fun splashExit(view: SplashScreenView) {
                 val fade = ((ms - 160f) / 420f).coerceIn(0f, 1f)
                 view.background?.alpha = (255 * (1 - fade * fade * (3 - 2 * fade))).toInt()
             }
+            var done = false
+            fun finish() {
+                if (done) return
+                done = true
+                icon.setRenderEffect(null); Splash.flying = false
+                // tunggu 2 frame agar logo asli tergambar, lalu buang splash
+                Handler(Looper.getMainLooper()).postDelayed({
+                    icon.alpha = 0f
+                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM); view.remove(); Splash.landed++
+                }, 32)
+            }
             addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(a: Animator) {
-                    icon.setRenderEffect(null); Splash.flying = false
-                    // beri 2 frame agar logo asli tergambar, supaya tidak berkedip
-                    view.postDelayed({
-                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM); view.remove(); Splash.landed++
-                    }, 32)
-                }
+                override fun onAnimationEnd(a: Animator) = finish()
             })
+            // pengaman: splash tidak boleh tertinggal di layar
+            Handler(Looper.getMainLooper()).postDelayed({ finish() }, FLIGHT.toLong() + 600)
             start()
         }
     }

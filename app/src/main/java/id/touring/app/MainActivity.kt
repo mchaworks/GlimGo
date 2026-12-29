@@ -28,8 +28,14 @@ import org.osmdroid.config.Configuration
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
+    private fun receive(i: android.content.Intent?) {
+        if (i?.action == android.content.Intent.ACTION_SEND) Incoming.text = i.getStringExtra(android.content.Intent.EXTRA_TEXT)
+    }
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); receive(intent) }
+
     override fun onCreate(b: Bundle?) {
         super.onCreate(b); enableEdgeToEdge()
+        if (b == null) receive(intent)
         if (Build.VERSION.SDK_INT >= 31) { Splash.logo = null; splashScreen.setOnExitAnimationListener { splashExit(it) } }
         // minta refresh rate tertinggi (mis. 120 Hz) pada resolusi yang sama
         @Suppress("DEPRECATION") val screen = windowManager.defaultDisplay
@@ -81,6 +87,7 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
     val riding = tab == 1 && Ride.state == 1 // mode berkendara: navigasi disembunyikan
     val back = rememberBackdrop()
     BackHandler(tab == 2) { tab = 0 }
+    LaunchedEffect(Incoming.text) { if (Incoming.text != null) tab = 1 }
     Box(Modifier.fillMaxSize()) {
         AnimatedContent(tab, Modifier.fillMaxSize().source(back).background(MaterialTheme.colorScheme.surfaceContainer), transitionSpec = {
             (fadeIn(androidx.compose.animation.core.tween(220, 60)) + scaleIn(androidx.compose.animation.core.tween(220, 60), initialScale = .96f)) togetherWith fadeOut(androidx.compose.animation.core.tween(90))
@@ -111,7 +118,7 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
         AnimatedVisibility(open == null && !riding, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp),
             enter = slideInVertically { it * 2 }, exit = slideOutVertically { it * 2 }) {
             val scheme = MaterialTheme.colorScheme
-            Row(Modifier.glass(back, CircleShape, scheme.surfaceContainerHigh.copy(alpha = .55f), 24.dp).padding(8.dp),
+            Row(Modifier.glass(back, CircleShape, scheme.surfaceContainerHigh, 24.dp).padding(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 listOf("Beranda" to Icons.Rounded.Home, "Gas" to Icons.Rounded.Navigation, "Garasi" to Icons.Rounded.Garage).forEachIndexed { i, (label, icon) ->
                     ToggleButton(checked = tab == i, onCheckedChange = { tab = i }, modifier = Modifier.height(56.dp),
