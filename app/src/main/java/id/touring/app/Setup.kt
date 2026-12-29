@@ -126,7 +126,6 @@ import kotlin.math.roundToInt
                 }
             }
             }
-            }
         }
         AnimatedVisibility(step == pages.lastIndex) {
             Text("Setelah ini app minta izin lokasi untuk merekam rute. Boleh ditolak dulu.", style = MaterialTheme.typography.bodySmall)

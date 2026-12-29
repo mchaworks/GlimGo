@@ -1,6 +1,14 @@
 package id.touring.app
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -22,21 +30,15 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Kartu minggu ini: garis rute hiasan dan batang km per hari; ketuk batang untuk melihat harinya. */
-@Composable fun WeekHero(labels: List<String>, km: List<Double>, info: List<String>) {
+/** Kartu minggu ini: jejak rute terakhir dan batang km per hari; ketuk batang untuk melihat harinya. */
+@Composable fun WeekHero(labels: List<String>, km: List<Double>, info: List<String>, route: Trip?, caption: String, open: (Trip) -> Unit, ride: () -> Unit) {
     var pick by rememberSaveable { mutableIntStateOf(-1) }
     val scheme = MaterialTheme.colorScheme
     val max = km.max().coerceAtLeast(1.0)
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(36.dp), color = scheme.primaryContainer) {
-        Box {
-            Canvas(Modifier.align(Alignment.TopEnd).padding(20.dp).size(150.dp, 80.dp)) {
-                val w = size.width; val h = size.height
-                val path = Path().apply { moveTo(0f, h); cubicTo(w * .4f, h, w * .2f, h * .3f, w * .5f, h * .45f); cubicTo(w * .8f, h * .7f, w * .75f, 0f, w, 0f) }
-                drawPath(path, scheme.primary.copy(alpha = .7f), style = Stroke(4.dp.toPx(), cap = StrokeCap.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 10.dp.toPx()))))
-                drawCircle(Color(0xFFFFB547), 8.dp.toPx(), Offset(w, 0f))
-            }
-            Column(Modifier.padding(20.dp)) {
+        Column(Modifier.padding(20.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
                 Text(if (pick < 0) "Minggu ini" else "Hari ${labels[pick]}", style = MaterialTheme.typography.titleMedium)
                 Row {
                     AnimatedContent(pick, Modifier.alignByBaseline(), label = "km",
@@ -46,6 +48,9 @@ import androidx.compose.ui.unit.dp
                     Text(" km", Modifier.alignByBaseline(), style = MaterialTheme.typography.titleLarge)
                 }
                 Text(info[if (pick < 0) 7 else pick], style = MaterialTheme.typography.bodyMedium)
+            }
+            LastRoute(route, caption, open, ride)
+            }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp).height(116.dp), verticalAlignment = Alignment.Bottom) {
                     km.forEachIndexed { i, v ->
                         val height by animateDpAsState(14.dp + 76.dp * (v / max).toFloat(), MaterialTheme.motionScheme.defaultSpatialSpec<Dp>(), label = "bar")
@@ -57,8 +62,27 @@ import androidx.compose.ui.unit.dp
                         }
                     }
                 }
+        }
+    }
+}
+
+/** Jejak rute terakhir; tanpa rute, bentuk cookie berputar yang langsung membuka layar Gas. */
+@Composable private fun LastRoute(route: Trip?, caption: String, open: (Trip) -> Unit, ride: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.width(116.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Surface(onClick = { if (route == null) ride() else { Splash.from = "w"; open(route) } },
+            modifier = (if (route != null) Modifier.shared("w${route.date}") else Modifier).size(116.dp),
+            shape = RoundedCornerShape(28.dp), color = scheme.surface) {
+            if (route != null) Trace(route.pts, Modifier.fillMaxSize().padding(10.dp))
+            else Box(contentAlignment = Alignment.Center) {
+                val turn by rememberInfiniteTransition(label = "cookie").animateFloat(0f, 360f,
+                    infiniteRepeatable(tween(14000, easing = LinearEasing)), label = "turn")
+                val cookie = MaterialShapes.Cookie9Sided.toShape()
+                Box(Modifier.size(76.dp).graphicsLayer { rotationZ = turn }.background(scheme.primary, cookie))
+                Icon(Icons.Rounded.PlayArrow, "Mulai aktivitas", Modifier.size(36.dp), tint = scheme.onPrimary)
             }
         }
+        Text(caption, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
     }
 }
 

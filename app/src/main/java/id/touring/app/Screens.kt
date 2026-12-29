@@ -54,10 +54,10 @@ private fun share(c: Context, text: String) =
     c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
 
 /** Halaman dengan judul besar yang mengecil saat digulir. */
-@Composable fun Page(title: String, subtitle: String, back: (() -> Unit)? = null, content: LazyListScope.() -> Unit) {
+@Composable fun Page(title: String, subtitle: String, back: (() -> Unit)? = null, intro: Boolean = true, content: LazyListScope.() -> Unit) {
     val bg = MaterialTheme.colorScheme.surfaceContainer
     val glass = rememberBackdrop()
-    val enter = remember { androidx.compose.animation.core.Animatable(0f) }
+    val enter = remember { androidx.compose.animation.core.Animatable(if (intro) 0f else 1f) }
     val boot = remember { !Splash.ready } // blur hanya saat app baru dibuka
     LaunchedEffect(Unit) {
         kotlinx.coroutines.withTimeoutOrNull(1000) { while (!Splash.ready) kotlinx.coroutines.delay(16) }
@@ -88,10 +88,15 @@ private fun share(c: Context, text: String) =
     Page(listOf(hello, prefs.getString("name", "")!!).filter { it.isNotBlank() }.joinToString(", "), trips.maxByOrNull { it.date }?.let { "Terakhir: ${title(it, vehicles)}, ${"%.1f".format(it.km)} km" } ?: "Siap bergerak?") {
         item {
             val days = (6 downTo 0).map { today.minusDays(it.toLong()) }
+            val route = trips.filter { it.pts.size > 1 }.maxByOrNull { it.date }
+            val caption = route?.let {
+                "%.1f km".format(it.km) + if (day(it) <= today.minusDays(7)) " · " + DateFormat.getDateInstance(DateFormat.SHORT).format(Date(it.date)) else ""
+            } ?: "Mulai rute pertamamu"
             WeekHero(days.map { listOf("Sn", "Sl", "Rb", "Km", "Jm", "Sb", "Mg")[it.dayOfWeek.value - 1] },
                 days.map { d -> week.filter { day(it) == d }.sumOf { it.km } },
                 days.map { d -> week.filter { day(it) == d }.let { "${it.size} sesi · ${clock(it.sumOf { t -> t.sec })}" } } +
-                    "${week.size} sesi · ${clock(week.sumOf { it.sec })} · ${week.map { day(it) }.distinct().size} hari aktif")
+                    "${week.size} sesi · ${clock(week.sumOf { it.sec })} · ${week.map { day(it) }.distinct().size} hari aktif",
+                route, caption, open) { if (Ride.state == 0) Ride.ask = true; ride() }
         }
         item { HomeSummary(trips, vehicles, open) }
         items(vehicles.filter { x -> !x.deleted && week.any { it.type == 0 && it.vehicleId == x.id } }) { x ->
@@ -234,19 +239,23 @@ private fun share(c: Context, text: String) =
     var confirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     var main by remember { mutableStateOf(Vehicles.default(c)?.id) }
     fun put(v: Vehicle) { Vehicles.put(c, v); list = Vehicles.load(c) }
-    val v = list.find { it.id == sel && !it.deleted }
-    androidx.activity.compose.BackHandler(v != null) { sel = "" }
-    Page(v?.name ?: "Garasi", v?.let { if (it.car) "Mobil" else "Motor" } ?: "Motor dan mobilmu", if (v == null) null else ({ sel = "" })) {
+    androidx.activity.compose.BackHandler(sel.isNotEmpty()) { sel = "" }
+    var moved by remember { mutableStateOf(false) } // setelah kartu dibuka, animasi masuk halaman tidak diulang
+    // sama seperti riwayat -> detail trip: sharedBounds dari kartu ke halaman
+    androidx.compose.animation.SharedTransitionLayout { androidx.compose.animation.AnimatedContent(sel, label = "vehicle") { id ->
+    CompositionLocalProvider(LocalShared provides this@SharedTransitionLayout, LocalVisibility provides this@AnimatedContent) {
+    val v = list.find { it.id == id && !it.deleted }
+    Box(if (v != null) Modifier.shared("v${v.id}") else Modifier) {
+    Page(v?.name ?: "Garasi", v?.let { if (it.car) "Mobil" else "Motor" } ?: "Motor dan mobilmu", if (v == null) null else ({ sel = "" }), !moved) {
         if (v == null) {
             val active = list.filter { !it.deleted }
-            items(active.size) { i -> val x = active[i]; VehicleCard(x, trips, x.id == main) { sel = x.id } }
+            items(active.size) { i -> val x = active[i]; VehicleCard(x, trips, x.id == main) { moved = true; sel = x.id } }
             item { Button(onClick = { form = Vehicle("v${System.currentTimeMillis()}", false, "") }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text("Tambah kendaraan") } }
             item { TextButton(onClick = edit) { Text("Ubah profil") } }
         } else {
             val own = trips.filter { it.type == 0 && it.vehicleId == v.id }.sortedByDescending { it.date }
             val km = own.sumOf { it.km }
-            item { Banner("Total jarak", "%.1f km".format(km), "${own.size} trip · ${clock(own.sumOf { it.sec })}",
-                if (v.car) Icons.Rounded.DirectionsCar else Icons.Rounded.TwoWheeler, MaterialTheme.colorScheme.tertiaryContainer) }
+            item { VehicleHero(v, "%.1f km".format(km), "${own.size} trip · ${clock(own.sumOf { it.sec })}") }
             item {
                 Tiles(listOfNotNull(Triple(Icons.Rounded.Route, "%.1f km".format(if (own.isEmpty()) 0.0 else km / own.size), "Rata-rata per trip"),
                     fuelText(km, v)?.let { Triple(Icons.Rounded.LocalGasStation, it, "BBM terpakai") },
@@ -281,6 +290,8 @@ private fun share(c: Context, text: String) =
             items(own.size) { i -> ListItem(headlineContent = { Text("%.1f km".format(own[i].km)) }, supportingContent = { Text("${date(own[i].date)} · ${clock(own[i].sec)}") }) }
         }
     }
+    }
+    } } }
     form?.let { VehicleForm(it, trips.none { t -> t.vehicleId == it.id }, { form = null }) { new -> put(new); main = Vehicles.default(c)?.id; form = null } }
     confirm?.let { (text, run) ->
         AlertDialog(onDismissRequest = { confirm = null }, text = { Text(text) },
@@ -289,23 +300,80 @@ private fun share(c: Context, text: String) =
     }
 }
 
+/** Bagian atas detail kendaraan; ikon cookie pindah dari kartu ke tengah sambil berputar. */
+@Composable private fun VehicleHero(v: Vehicle, total: String, note: String) {
+    val turn = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { turn.animateTo(90f, androidx.compose.animation.core.spring(dampingRatio = .65f, stiffness = 120f)) }
+    val scheme = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxWidth().padding(bottom = 12.dp), shape = PanelShape, color = if (v.car) scheme.secondaryContainer else scheme.tertiaryContainer) {
+        Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.shared("vi${v.id}").size(112.dp), contentAlignment = Alignment.Center) {
+                val cookie = MaterialShapes.Cookie9Sided.toShape()
+                Box(Modifier.matchParentSize().graphicsLayer { rotationZ = turn.value }.background(scheme.surface, cookie))
+                Icon(if (v.car) Icons.Rounded.DirectionsCar else Icons.Rounded.TwoWheeler, null, Modifier.size(56.dp), tint = scheme.onSurface)
+            }
+            Text(total, style = MaterialTheme.typography.displayMediumEmphasized)
+            Text(note)
+        }
+    }
+}
+
+private val Fuels = listOf("Pertalite", "Pertamax", "Solar")
+
 @Composable private fun VehicleForm(v: Vehicle, canType: Boolean, close: () -> Unit, done: (Vehicle) -> Unit) {
     var car by remember { mutableStateOf(v.car) }
     fun num(d: Double) = if (d > 0) d.toString().removeSuffix(".0") else ""
     val f = remember { mutableStateListOf(v.name, v.brand, v.model, v.nick, v.fuel, num(v.tank), num(v.kmpl), num(v.price)) }
+    var other by remember { mutableStateOf(v.fuel.isNotEmpty() && v.fuel !in Fuels) }
     fun n(i: Int) = f[i].replace(',', '.').toDoubleOrNull()?.takeIf { it >= 0 && it.isFinite() } ?: 0.0
-    AlertDialog(onDismissRequest = close, title = { Text("Kendaraan") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (canType) Segments(listOf("Motor", "Mobil"), if (car) 1 else 0) { car = it == 1 }
-                listOf("Nama", "Merek", "Model", "Julukan / pelat (opsional)", "Jenis BBM", "Kapasitas tangki (L)", "Konsumsi (km/L)", "Harga BBM per liter (opsional)")
-                    .forEachIndexed { i, label -> OutlinedTextField(f[i], { f[i] = it }, label = { Text(label) }, singleLine = true) }
+    val scheme = MaterialTheme.colorScheme
+
+    @Composable fun Input(i: Int, label: String, modifier: Modifier = Modifier.fillMaxWidth(), number: Boolean = false) =
+        OutlinedTextField(f[i], { f[i] = it }, modifier, label = { Text(label, maxLines = 1) }, singleLine = true, shape = MaterialTheme.shapes.large,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = if (number) androidx.compose.ui.text.input.KeyboardType.Decimal else androidx.compose.ui.text.input.KeyboardType.Text))
+    @Composable fun Group(title: String) = Text(title, Modifier.padding(top = 8.dp), color = scheme.primary, style = MaterialTheme.typography.titleMedium)
+
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // pratinjau langsung
+            Surface(Modifier.fillMaxWidth(), shape = PanelShape, color = if (car) scheme.secondaryContainer else scheme.tertiaryContainer) {
+                Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Icon(if (car) Icons.Rounded.DirectionsCar else Icons.Rounded.TwoWheeler, null, Modifier.size(40.dp))
+                    Column {
+                        Text(f[0].ifBlank { if (car) "Nama mobilmu" else "Nama motormu" }, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1)
+                        Text(listOf(f[1], f[2], f[3]).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { "Pratinjau" }, maxLines = 1)
+                    }
+                }
             }
-        },
-        confirmButton = { TextButton(enabled = f[0].isNotBlank(), onClick = {
-            done(v.copy(car = car, name = f[0].trim(), brand = f[1], model = f[2], nick = f[3], fuel = f[4], tank = n(5), kmpl = n(6), price = n(7)))
-        }) { Text("Simpan") } },
-        dismissButton = { TextButton(onClick = close) { Text("Batal") } })
+            if (canType) Segments(listOf("Motor", "Mobil"), if (car) 1 else 0) { car = it == 1 }
+            Group("Identitas")
+            Input(0, "Nama")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Input(1, "Merek", Modifier.weight(1f))
+                Input(2, "Model", Modifier.weight(1f))
+            }
+            Input(3, "Julukan / pelat (opsional)")
+            Group("Bahan bakar")
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Fuels.forEach { x ->
+                    FilterChip(selected = !other && f[4] == x, onClick = { other = false; f[4] = if (f[4] == x) "" else x }, label = { Text(x) })
+                }
+                FilterChip(selected = other, onClick = { other = !other; f[4] = "" }, label = { Text("Lainnya") })
+            }
+            if (other) Input(4, "Jenis BBM")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Input(5, "Tangki (L)", Modifier.weight(1f), number = true)
+                Input(6, "km/L", Modifier.weight(1f), number = true)
+            }
+            Input(7, "Harga per liter (opsional)", number = true)
+        }
+        Button(enabled = f[0].isNotBlank(), shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp).heightIn(56.dp),
+            onClick = { done(v.copy(car = car, name = f[0].trim(), brand = f[1], model = f[2], nick = f[3], fuel = f[4], tank = n(5), kmpl = n(6), price = n(7))) },
+        ) { Text("Simpan", style = MaterialTheme.typography.titleMedium) }
+    }
 }
 
 /** Grafik terhadap jarak; ketuk atau geser untuk melihat nilai. Nilai kosong memutus garis. */

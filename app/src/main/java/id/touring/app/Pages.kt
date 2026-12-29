@@ -170,12 +170,12 @@ private fun at(t: Trip) = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefau
     val own = trips.filter { it.type == 0 && it.vehicleId == v.id }
     val full = v.tank * v.kmpl
     val left = remaining(v, trips)
-    Surface(onClick = click, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp), shape = PanelShape,
+    Surface(onClick = click, modifier = Modifier.shared("v${v.id}").fillMaxWidth().padding(bottom = 12.dp), shape = PanelShape,
         color = if (v.car) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.tertiaryContainer) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                ShapeIcon(MaterialShapes.Cookie9Sided.toShape(), 64, MaterialTheme.colorScheme.surface) {
-                    Icon(if (v.car) Icons.Rounded.DirectionsCar else Icons.Rounded.TwoWheeler, null, Modifier.size(32.dp)) }
+                Box(Modifier.shared("vi${v.id}")) { ShapeIcon(MaterialShapes.Cookie9Sided.toShape(), 64, MaterialTheme.colorScheme.surface) {
+                    Icon(if (v.car) Icons.Rounded.DirectionsCar else Icons.Rounded.TwoWheeler, null, Modifier.size(32.dp)) } }
                 Column(Modifier.weight(1f)) {
                     Text(v.name, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1)
                     Text((if (v.car) "Mobil" else "Motor") + if (main) " · utama" else "")

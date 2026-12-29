@@ -53,6 +53,6 @@ private val blurs = HashMap<Int, BlurEffect>() // satu efek per langkah 0,25 px,
 }
 
 /** Untuk AnimatedContent yang isinya beranimasi lewat [blurReplace]. */
-@OptIn(ExperimentalAnimationApi::class)
-fun replaceSpec() = ContentTransform(EnterTransition.None, ExitTransition.KeepUntilTransitionsFinished,
+// geser 1 px hanya untuk menahan isi lama sampai selesai memburam (tanpa lapisan alpha yang memotong)
+fun replaceSpec() = ContentTransform(EnterTransition.None, slideOutVertically(tween(OUT_MS)) { 1 },
     sizeTransform = SizeTransform(clip = false))
