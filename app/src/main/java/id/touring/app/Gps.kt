@@ -17,13 +17,20 @@ object Ride {
     var km by mutableDoubleStateOf(0.0)
     var speed by mutableIntStateOf(0)
     var top = 0
+    var mps by mutableDoubleStateOf(0.0)
+    var type by mutableIntStateOf(0) // 0 touring, 1 lari
+    var moving = 0L
+    val log = mutableListOf<P>()
+    val climb = Climb()
+    private var seen = 0L
+    fun gps() = now() - seen < 5000
     var here by mutableStateOf<GeoPoint?>(null)
     val pts = mutableStateListOf<GeoPoint>()
     private var acc = 0L
     private var since = 0L
     private var fixAt = 0L
     private var savedAt = 0L
-    private val filter = GpsFilter()
+    private var filter = GpsFilter()
     private var journal: Journal? = null
     private fun now() = SystemClock.elapsedRealtime()
     private fun millis() = acc + if (state == 1) now() - since else 0L
@@ -35,25 +42,40 @@ object Ride {
         val j = Journal(File(c.filesDir, "ride.log")); journal = j
         val s = runCatching { j.read() }.getOrNull() ?: return
         km = s.km; top = s.top; acc = s.ms
-        pts.addAll(s.pts.map { GeoPoint(it.first, it.second) })
-        state = 2
+        type = s.type; moving = s.moving; climb.gain = s.gain; log.addAll(s.pts)
+        pts.addAll(s.pts.map { GeoPoint(it.lat, it.lon) })
+        interrupted = s.running; state = 2
     }
-    private fun checkpoint(p: GeoPoint? = null) {
+    private fun checkpoint(p: P? = null) {
         savedAt = now()
-        journal?.append(km, top, millis(), p?.let { it.latitude to it.longitude })
+        journal?.append(km, top, millis(), type, moving, climb.gain, p, state == 1)
     }
-    fun start() { if (state == 0) reset(); since = now(); filter.reset(); state = 1; checkpoint() }
-    fun pause() { if (state != 1) return; acc = millis(); speed = 0; state = 2; checkpoint() }
-    fun reset() { state = 0; km = 0.0; speed = 0; top = 0; acc = 0; pts.clear(); journal?.clear() }
+    fun start() { if (state == 0) reset(); since = now(); climb.reset()
+        filter = if (type == 1) GpsFilter(12f, GpsFilter.RUN_STILL, 3.0) else GpsFilter(); state = 1; checkpoint() }
+    private var interrupted = false
+    /** Lanjutkan rekaman yang terputus saat servis dihidupkan ulang oleh sistem. */
+    fun resume(): Boolean {
+        if (state == 1) return true
+        if (!interrupted || state != 2) return false
+        interrupted = false; start(); return true
+    }
+    fun pause() { if (state != 1) return; acc = millis(); speed = 0; mps = 0.0; state = 2; checkpoint() }
+    fun reset() { state = 0; km = 0.0; speed = 0; mps = 0.0; top = 0; acc = 0; pts.clear(); log.clear(); moving = 0; climb.gain = null; journal?.clear() }
     /** Sinyal hilang: jangan biarkan angka kecepatan lama nyangkut. */
-    fun stale() { if (state == 1 && now() - fixAt > 4000) speed = 0 }
+    fun stale() { if (state == 1 && now() - fixAt > 4000) { speed = 0; mps = 0.0 } }
     fun on(l: Location) {
         val p = GeoPoint(l.latitude, l.longitude); here = p
+        if (l.hasAccuracy() && l.accuracy <= GpsFilter.MAX_ACCURACY) seen = now()
         if (state != 1) return
         val o = filter.add(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else Float.MAX_VALUE,
             if (l.hasSpeed()) l.speed else null, l.elapsedRealtimeNanos / 1_000_000) ?: return
-        fixAt = now(); speed = o.kmh; top = maxOf(top, speed); km += o.addKm
-        if (o.newPoint) { pts.add(p); checkpoint(p) }
+        fixAt = now(); speed = o.kmh; top = maxOf(top, speed); km += o.addKm; mps = o.mps; moving += o.movedMs
+        if (o.newPoint) {
+            val alt = if (l.hasAltitude() && (!l.hasVerticalAccuracy() || l.verticalAccuracyMeters <= 20)) l.altitude else null
+            alt?.let { climb.add(it) }
+            val q = P(p.latitude, p.longitude, l.time, millis(), km, alt)
+            pts.add(p); log.add(q); checkpoint(q)
+        }
         else if (now() - savedAt > 5000) checkpoint()
     }
 }
@@ -71,39 +93,65 @@ class GpsService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("ride", "Trip", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, "ride").setSmallIcon(R.drawable.ic).setContentTitle("Trip sedang direkam").setContentIntent(open).build()
-        if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION) else startForeground(1, n)
+        val started = runCatching {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION) else startForeground(1, n)
+        }.isSuccess
+        // i == null: dihidupkan ulang sistem. Kalau ditolak, trip tetap dipulihkan dalam keadaan jeda.
+        if (!started || (i == null && run { Ride.init(this); !hasGps() || !Ride.resume() })) { stopSelf(); return START_NOT_STICKY }
         val lm = getSystemService(LocationManager::class.java)
         lm.removeUpdates(listener)
         lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener)
-        return START_NOT_STICKY
+        return START_STICKY
     }
     override fun onDestroy() { getSystemService(LocationManager::class.java).removeUpdates(listener) }
 }
 
-data class Trip(val date: Long, val km: Double, val sec: Long, val top: Int, val pts: List<GeoPoint>)
+data class Trip(val date: Long, val km: Double, val sec: Long, val top: Int, val pts: List<GeoPoint>,
+    val type: Int = 0, val moving: Long = -1, val gain: Double? = null, val log: List<P> = emptyList(),
+    val title: String = "", val desc: String = "", val isPublic: Boolean = false,
+    val sourceRecordId: String = "", val hr: Int? = null,
+    val sourcePackageName: String = "", val sourceDisplayName: String = "", val importProvider: String = "",
+    val startMs: Long = 0, val routeState: String = "") {
+    val imported get() = importProvider.isNotEmpty()
+    val begin get() = if (startMs > 0) startMs else log.firstOrNull()?.time?.takeIf { it > 0 } ?: (date - sec * 1000)
+}
 
 object Store {
     private fun file(c: Context) = File(c.filesDir, "trips.json")
     fun load(c: Context): List<Trip> = if (!file(c).exists()) emptyList() else runCatching {
-        val a = JSONArray(file(c).readText())
-        List(a.length()) { i ->
-            val o = a.getJSONObject(i); val p = o.getJSONArray("p")
-            Trip(o.getLong("d"), o.getDouble("k"), o.getLong("s"), o.getInt("t"),
-                List(p.length()) { j -> p.getJSONArray(j).let { GeoPoint(it.getDouble(0), it.getDouble(1)) } })
-        }
+        decode(file(c).readText())
     }.getOrElse {
         // jangan sampai save berikutnya menimpa riwayat yang gagal dibaca
         file(c).renameTo(File(c.filesDir, "trips.rusak-${System.currentTimeMillis()}.json"))
         emptyList()
     }
-    fun save(c: Context, list: List<Trip>): Boolean = runCatching {
+    fun decode(text: String): List<Trip> {
+        val a = JSONArray(text)
+        return  List(a.length()) { i ->
+            val o = a.getJSONObject(i); val p = o.getJSONArray("p")
+            Trip(o.getLong("d"), o.getDouble("k"), o.getLong("s"), o.getInt("t"),
+                List(p.length()) { j -> p.getJSONArray(j).let { GeoPoint(it.getDouble(0), it.getDouble(1)) } },
+                o.optInt("a", 0), o.optLong("m", -1), if (o.has("g")) o.getDouble("g") else null,
+                (0 until p.length()).map { p.getJSONArray(it) }.filter { it.length() >= 5 }.map {
+                    P(it.getDouble(0), it.getDouble(1), it.getLong(2), it.getLong(3), it.getDouble(4), if (it.length() > 5) it.getDouble(5) else null) }, o.optString("n"), o.optString("x"), o.optBoolean("v"), o.optString("h"), if (o.has("hr")) o.getInt("hr") else null,
+                o.optString("sp"), o.optString("sn"), o.optString("ip", if (o.optString("h").isNotEmpty()) "health_connect" else ""), o.optLong("st"), o.optString("rs"))
+        }
+    }
+    fun encode(list: List<Trip>): String {
         val a = JSONArray()
         list.forEach { t ->
             a.put(JSONObject().put("d", t.date).put("k", t.km).put("s", t.sec).put("t", t.top)
-                .put("p", JSONArray(t.pts.map { JSONArray().put(it.latitude).put(it.longitude) })))
+                .put("a", t.type).put("m", t.moving).putOpt("g", t.gain).put("n", t.title).put("x", t.desc).put("v", t.isPublic).put("h", t.sourceRecordId).putOpt("hr", t.hr).put("sp", t.sourcePackageName).put("sn", t.sourceDisplayName).put("ip", t.importProvider).put("st", t.startMs).put("rs", t.routeState)
+                .put("p", JSONArray(if (t.log.size == t.pts.size) t.log.map { JSONArray().put(it.lat).put(it.lon).put(it.time).put(it.ms).put(it.km).apply { it.alt?.let { v -> put(v) } } }
+                    else t.pts.map { JSONArray().put(it.latitude).put(it.longitude) })))
         }
+        return a.toString()
+    }
+    fun save(c: Context, list: List<Trip>): Boolean = runCatching {
+        val bak = File(c.filesDir, "trips.v1.bak")
+        if (file(c).exists() && !bak.exists()) file(c).copyTo(bak)
         val tmp = File(c.filesDir, "trips.tmp")
-        FileOutputStream(tmp).use { it.write(a.toString().toByteArray()); it.fd.sync() }
+        FileOutputStream(tmp).use { it.write(encode(list).toByteArray()); it.fd.sync() }
         check(tmp.renameTo(file(c)))
     }.isSuccess
 }
@@ -125,3 +173,21 @@ fun fetchRoute(a: GeoPoint, b: GeoPoint): List<GeoPoint> {
     while (i < s.length) { lat += next(); lon += next(); out.add(GeoPoint(lat / 1e6, lon / 1e6)) }
     return out
 }
+
+fun gpx(t: Trip): String = buildString {
+    append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><gpx version=\"1.1\" creator=\"Glimtour\" xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><name>${xml(t.title)}</name><desc>${xml(t.desc)}</desc><type>")
+    append(if (t.type == 1) "running" else "motorcycling"); append("</type><trkseg>")
+    if (t.log.size == t.pts.size) t.log.forEach { p ->
+        append("<trkpt lat=\"${p.lat}\" lon=\"${p.lon}\">")
+        p.alt?.let { append("<ele>$it</ele>") }
+        if (p.time > 0) append("<time>${java.time.Instant.ofEpochMilli(p.time)}</time>")
+        append("</trkpt>")
+    } else t.pts.forEach { append("<trkpt lat=\"${it.latitude}\" lon=\"${it.longitude}\"/>") }
+    append("</trkseg></trk></gpx>")
+}
+
+private fun xml(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+/** Waktu untuk pace lari; dihitung dari titik rekaman, fallback untuk trip lama. */
+fun runMs(t: Trip) = knownMoving(t) ?: (t.sec * 1000)
+
+fun gpxName(t: Trip) = "glimtour-${if (t.type == 1) "lari" else "touring"}-${t.date}.gpx"

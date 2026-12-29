@@ -72,17 +72,26 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
             (slideInHorizontally(motion.defaultSpatialSpec<IntOffset>()) { dir * it / 3 } + fadeIn()) togetherWith fadeOut()
         }, label = "tab") { t ->
             when (t) {
-                0 -> AnimatedContent(open, label = "trip") { trip ->
-                    if (trip == null) Feed(prefs, trips, { open = it }, { tab = 1 }, edit)
-                    else Detail(trip, { open = null }) {
-                        trips = trips - trip; Store.save(c, trips); open = null
+                0 -> AnimatedContent(open, label = "trip", contentKey = { it?.date }) { trip ->
+                    if (trip == null) Feed(prefs, trips, { open = it }, { tab = 1 }, edit) {
+                        HealthSync(trips) { next ->
+                            Store.save(c, next).also { ok -> if (ok) trips = next }
+                        }
+                    }
+                    else Detail(trip, { open = null }, { new ->
+                        val next = trips.map { if (it.date == new.date) new else it }
+                        Store.save(c, next).also { ok -> if (ok) { trips = next; open = new } }
+                    }) {
+                        val next = trips - trip
+                        if (Store.save(c, next)) { trips = next; open = null }
+                        else Toast.makeText(c, "Gagal menghapus, data tetap aman", Toast.LENGTH_LONG).show()
                     }
                 }
                 1 -> Gas { trip ->
                     val next = listOf(trip) + trips
                     Store.save(c, next).also { ok -> if (ok) { trips = next; tab = 0 } }
                 }
-                else -> Garage(prefs, trips, edit)
+                else -> Garage(prefs, trips.filter { it.type == 0 }, edit)
             }
         }
         AnimatedVisibility(open == null && !riding, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp),
