@@ -13,7 +13,7 @@ import org.json.*
 
 private val KEYS = listOf("name", "bike", "tank", "kmpl", "sports")
 
-@Composable fun DataTools(p: SharedPreferences, debug: Boolean, restored: () -> Unit) {
+@Composable fun DataTools(p: SharedPreferences, debug: Boolean, restoreModifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier, restored: () -> Unit) {
     val c = LocalContext.current
     fun say(s: String) = Toast.makeText(c, s, Toast.LENGTH_LONG).show()
     val save = rememberLauncherForActivityResult(CreateDocument("application/json")) { uri ->
@@ -25,25 +25,12 @@ private val KEYS = listOf("name", "bike", "tank", "kmpl", "sports")
         }.getOrDefault("Gagal mencadangkan"))
     }
     val open = rememberLauncherForActivityResult(OpenDocument()) { uri ->
-        if (uri != null) say(runCatching {
-            val all = JSONObject(c.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() })
-            require(all.getString("app") == "glimgo" && all.getInt("v") == 1)
-            // semua dibaca dulu; file rusak tidak mengubah apa pun. Trip lama tidak dihapus.
-            val incoming = Store.decode(all.getJSONArray("trips").toString())
-            val prof = all.getJSONObject("profile")
-            val old = Store.load(c)
-            val merged = (old + incoming).distinctBy { it.date }.sortedByDescending { it.date }
-            check(Store.save(c, merged))
-            p.edit().apply { KEYS.forEach { k -> if (prof.has(k)) putString(k, prof.getString(k)) } }.apply()
-            all.optJSONArray("vehicles")?.let { Vehicles.restore(c, it, p) }
-            restored()
-            "Dipulihkan, ${merged.size - old.size} aktivitas ditambahkan"
-        }.getOrDefault("File cadangan tidak bisa dipulihkan"))
+        if (uri != null) say(restore(c, p, uri).onSuccess { restored() }.getOrDefault("File cadangan tidak bisa dipulihkan"))
     }
     Text("Sudah pernah pakai glimgo? Pulihkan datamu.")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (p.contains("name")) OutlinedButton(onClick = { save.launch("glimgo-cadangan-${System.currentTimeMillis()}.json") }) { Text("Simpan cadangan") }
-        OutlinedButton(onClick = { open.launch(arrayOf("application/json", "application/octet-stream")) }) { Text("Pulihkan") }
+        OutlinedButton(onClick = { open.launch(arrayOf("application/json", "application/octet-stream")) }, modifier = restoreModifier) { Text("Pulihkan") }
     }
     if (debug) {
         Text("Mode debug")
@@ -57,4 +44,19 @@ private val KEYS = listOf("name", "bike", "tank", "kmpl", "sports")
         Button(onClick = { say(if (Store.save(c, Store.load(c).filterNot { it.title == "[debug]" })) "Data contoh dihapus" else "Gagal") }) { Text("Hapus data contoh") }
         Button(onClick = { p.edit().putBoolean("intro", false).apply(); say("Intro muncul saat app dibuka ulang") }) { Text("Ulangi intro") }
     }
+}
+
+/** Gabungkan isi file cadangan ke data yang ada; hasilnya pesan untuk ditampilkan. */
+fun restore(c: android.content.Context, p: SharedPreferences, uri: android.net.Uri): Result<String> = runCatching {
+    val all = JSONObject(c.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() })
+    require(all.getString("app") == "glimgo" && all.getInt("v") == 1)
+    // semua dibaca dulu; file rusak tidak mengubah apa pun. Trip lama tidak dihapus.
+    val incoming = Store.decode(all.getJSONArray("trips").toString())
+    val prof = all.getJSONObject("profile")
+    val old = Store.load(c)
+    val merged = (old + incoming).distinctBy { it.date }.sortedByDescending { it.date }
+    check(Store.save(c, merged))
+    p.edit().apply { KEYS.forEach { k -> if (prof.has(k)) putString(k, prof.getString(k)) } }.apply()
+    all.optJSONArray("vehicles")?.let { Vehicles.restore(c, it, p) }
+    "Dipulihkan, ${merged.size - old.size} aktivitas ditambahkan"
 }

@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.Path
 import androidx.graphics.shapes.Morph
 import androidx.compose.foundation.*
@@ -17,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,13 +29,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
 @Suppress("DEPRECATION") // Slider berbasis value masih didukung dan paling ringkas
-@Composable fun Setup(p: SharedPreferences, done: () -> Unit) {
+@Composable fun Setup(p: SharedPreferences, onStep: (Int) -> Unit, done: () -> Unit) {
     val c = LocalContext.current
     val focus = LocalFocusManager.current
     var name by rememberSaveable { mutableStateOf(p.getString("name", "")!!) }
@@ -59,55 +59,66 @@ import kotlin.math.roundToInt
     }
     fun next() { if (ready) advance() }
     BackHandler(step > 0) { step-- }
+    LaunchedEffect(step) { onStep(step) }
     val motion = MaterialTheme.motionScheme
-    val progress by animateFloatAsState((step + 1f) / pages.size, motion.slowSpatialSpec(), label = "progress")
+    val progress by animateFloatAsState((step + 1f) / pages.size, tween(GLIDE, easing = Smooth), label = "progress")
 
+    val app = LocalVisibility.current // untuk elemen yang datang dari layar sambutan
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Logo(36.dp, Modifier.clickable { taps++ })
+            Logo(36.dp, Modifier.glide("logo").clickable { taps++ })
             Text("glimgo", style = MaterialTheme.typography.headlineSmallEmphasized, color = MaterialTheme.colorScheme.primary)
         }
-        Text("Langkah ${step + 1} dari ${pages.size}", style = MaterialTheme.typography.labelLarge)
+        AnimatedContent(step, transitionSpec = { (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) }, label = "count") {
+            Text("Langkah ${it + 1} dari ${pages.size}", style = MaterialTheme.typography.labelLarge)
+        }
         LinearWavyProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-        SharedTransitionLayout(Modifier.weight(1f)) {
-        AnimatedContent(pages[step], Modifier.fillMaxSize(), transitionSpec = {
+        AnimatedContent(pages[step], Modifier.weight(1f).fillMaxWidth(), transitionSpec = {
             val dir = if (targetState > initialState) 1 else -1
-            (slideInHorizontally(motion.defaultSpatialSpec<IntOffset>()) { dir * it } + fadeIn()) togetherWith
-                (slideOutHorizontally(motion.defaultSpatialSpec<IntOffset>()) { -dir * it } + fadeOut())
+            (slideInHorizontally(tween(GLIDE, easing = Smooth)) { dir * it / 8 } + fadeIn(tween(550, 200))) togetherWith
+                (slideOutHorizontally(tween(GLIDE, easing = Smooth)) { -dir * it / 8 } + fadeOut(tween(350)))
         }, label = "step") { s ->
+            CompositionLocalProvider(LocalVisibility provides this@AnimatedContent) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
             val short = maxHeight < 560.dp
             val hero = (maxHeight * .22f).coerceIn(64.dp, 160.dp)
+            @Composable fun Modifier.fromWelcome(key: String) = if (s == 0) glide(key, app) else this
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = if (short) 4.dp else 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (short) 8.dp else 16.dp)) {
-                Hero(s, Modifier.sharedElement(rememberSharedContentState("hero"), this@AnimatedContent).size(if (s == 0) hero else hero * .8f))
-                Text(listOf("Nama kamu", "Olahraga kamu", "Motor kamu", "Bensin motormu")[s],
-                    style = if (short) MaterialTheme.typography.headlineMediumEmphasized else MaterialTheme.typography.displaySmallEmphasized, textAlign = TextAlign.Center)
-                Text(listOf("Dipakai untuk sapaan di beranda.", "Pilih yang mau kamu catat. Boleh lebih dari satu.", "Ketik atau pilih nama motormu.", "Isi kira-kira saja. Tidak tahu? Langsung tekan Selesai.")[s],
-                    style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                verticalArrangement = Arrangement.spacedBy(if (short) 8.dp else 16.dp)) {
+                Box(Modifier.fromWelcome("w-shape")) { Hero(s, Modifier.glide("hero").size(if (s == 0) hero else hero * .8f)) }
+                Box(Modifier.fromWelcome("w-title")) {
+                    Text(listOf("Nama kamu", "Olahraga kamu", "Motor kamu", "Bensin motormu")[s], Modifier.glide("title"),
+                        style = if (short) MaterialTheme.typography.headlineMediumEmphasized else MaterialTheme.typography.displaySmallEmphasized)
+                }
+                Box(Modifier.fromWelcome("w-sub")) {
+                    Text(listOf("Dipakai untuk sapaan di beranda.", "Pilih yang mau kamu catat. Boleh lebih dari satu.", "Ketik atau pilih nama motormu.", "Isi kira-kira saja. Tidak tahu? Langsung tekan Selesai.")[s],
+                        Modifier.glide("sub"), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 when (s) {
                     0 -> {
-                        Field("Nama panggilan", name, ::next) { name = it }
-                        DataTools(p, taps >= 5) {
+                        Box(Modifier.glide("panel")) { Field("Nama panggilan", name, ::next) { name = it } }
+                        DataTools(p, taps >= 5, Modifier.fromWelcome("restore")) {
                             name = p.getString("name", "")!!; bike = p.getString("bike", "")!!; sports = p.getString("sports", "Touring")!!
                             tank = p.number("tank").toFloat().takeIf { it > 0 } ?: 5f; kmpl = p.number("kmpl").toFloat().takeIf { it > 0 } ?: 40f
                         }
                     }
-                    1 -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                        Sport.entries.forEach { x ->
-                            ToggleButton(checked = x.label in picked, onCheckedChange = { on -> sports = (if (on) picked + x.label else picked - x.label).joinToString(",") }) { Text(x.label) }
+                    1 -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Sport.entries.forEachIndexed { i, x ->
+                            ToggleButton(checked = x.label in picked, modifier = Modifier.glide("chip$i"),
+                                onCheckedChange = { on -> sports = (if (on) picked + x.label else picked - x.label).joinToString(",") }) { Text(x.label) }
                         }
                     }
                     2 -> {
-                        Field("Motor", bike, ::next) { bike = it }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                            listOf("Beat", "Vario", "Scoopy", "NMAX", "Aerox", "Vespa").forEach {
-                                ToggleButton(checked = bike == it, onCheckedChange = { _ -> bike = it; focus.clearFocus() }) { Text(it) }
+                        Box(Modifier.glide("panel")) { Field("Motor", bike, ::next) { bike = it } }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Beat", "Vario", "Scoopy", "NMAX", "Aerox", "Vespa").forEachIndexed { i, x ->
+                                ToggleButton(checked = bike == x, modifier = Modifier.glide("chip$i"),
+                                    onCheckedChange = { _ -> bike = x; focus.clearFocus() }) { Text(x) }
                             }
                         }
                     }
                     else -> {
-                        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.tertiaryContainer) {
+                        Surface(Modifier.glide("panel").fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.tertiaryContainer) {
                             Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("Sekali full bisa sekitar")
                                 Text("%.0f km".format(tank * kmpl), style = if (short) MaterialTheme.typography.displaySmallEmphasized else MaterialTheme.typography.displayLargeEmphasized)
@@ -118,19 +129,28 @@ import kotlin.math.roundToInt
                     }
                 }
             }
-        }
-        }
-        }
-        if (step == pages.lastIndex) Text("Setelah ini app minta izin lokasi untuk merekam rute. Boleh ditolak dulu.", style = MaterialTheme.typography.bodySmall)
-        val h = ButtonDefaults.LargeContainerHeight
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (step > 0) FilledTonalIconButton(onClick = { step-- }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(h)) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Kembali")
             }
-            Button(onClick = ::next, shapes = ButtonDefaults.shapesFor(h), enabled = ready,
-                modifier = Modifier.weight(1f).heightIn(h)) { Text(if (step < pages.lastIndex) "Lanjut" else "Selesai", style = ButtonDefaults.textStyleFor(h)) }
+            }
         }
-        if (step < pages.lastIndex) TextButton(onClick = ::advance, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Lewati") }
+        AnimatedVisibility(step == pages.lastIndex) {
+            Text("Setelah ini app minta izin lokasi untuk merekam rute. Boleh ditolak dulu.", style = MaterialTheme.typography.bodySmall)
+        }
+        Row {
+            AnimatedVisibility(step > 0, enter = expandHorizontally(tween(GLIDE, easing = Smooth)) + fadeIn(tween(GLIDE)), exit = shrinkHorizontally(tween(GLIDE, easing = Smooth)) + fadeOut(tween(350))) {
+                OutlinedIconButton(onClick = { if (step > 0) step-- }, shapes = IconButtonDefaults.shapes(),
+                    border = BorderStroke(2.dp, MaterialTheme.colorScheme.onSurface), modifier = Modifier.padding(end = 16.dp).size(64.dp)) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Kembali", tint = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+            Button(onClick = ::next, shapes = ButtonDefaults.shapesFor(ButtonDefaults.MediumContainerHeight), enabled = ready,
+                modifier = Modifier.glide("cta").weight(1f).heightIn(64.dp)) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowForward, null)
+                AnimatedContent(step < pages.lastIndex, label = "cta") { more ->
+                    Text(if (more) "Lanjut" else "Selesai", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
+                }
+            }
+        }
+        AnimatedVisibility(step < pages.lastIndex, Modifier.align(Alignment.CenterHorizontally)) { TextButton(onClick = ::advance) { Text("Lewati") } }
     }
 }
 
@@ -138,8 +158,7 @@ import kotlin.math.roundToInt
     val shapes = listOf(MaterialShapes.Sunny, MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Pill)
     val morph = remember(page) { Morph(shapes[if (page == 0) 3 else page - 1], shapes[page]) }
     val t = remember { Animatable(0f) }
-    val spec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
-    LaunchedEffect(page) { t.animateTo(1f, spec) }
+    LaunchedEffect(page) { t.animateTo(1f, tween(GLIDE, easing = Smooth)) }
     val color = MaterialTheme.colorScheme.primaryContainer
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {

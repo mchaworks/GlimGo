@@ -62,11 +62,19 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
     val prefs = remember { c.getSharedPreferences("user", 0) }
     var setup by rememberSaveable { mutableStateOf(!prefs.contains("name")) }
     var intro by rememberSaveable { mutableStateOf(!prefs.getBoolean("intro", false)) }
-    AnimatedContent(if (intro) 0 else if (setup) 1 else 2, transitionSpec = { (fadeIn() + scaleIn(initialScale = .94f)) togetherWith fadeOut() }, label = "app") { screen ->
-        when (screen) {
-            0 -> Intro { prefs.edit().putBoolean("intro", true).apply(); intro = false }
-            1 -> Setup(prefs) { setup = false }
-            else -> Home(prefs) { setup = true }
+    var step by rememberSaveable { mutableIntStateOf(0) }
+    AnimatedVisibility(intro || setup, enter = fadeIn(), exit = fadeOut()) { Backdrop(if (intro) -1 else step) }
+    // contentKey: sambutan dan setup satu wadah, supaya elemennya bisa dibagi
+    AnimatedContent(if (intro) 0 else if (setup) 1 else 2, contentKey = { it == 2 },
+        transitionSpec = { (fadeIn() + scaleIn(initialScale = .94f)) togetherWith fadeOut() }, label = "app") { screen ->
+        if (screen == 2) Home(prefs) { step = 0; setup = true }
+        else SharedTransitionLayout {
+            AnimatedContent(screen, transitionSpec = { fadeIn(androidx.compose.animation.core.tween(600, 150)) togetherWith fadeOut(androidx.compose.animation.core.tween(450)) }, label = "first") { first ->
+                CompositionLocalProvider(LocalShared provides this@SharedTransitionLayout, LocalVisibility provides this@AnimatedContent) {
+                    if (first == 0) Intro(prefs) { prefs.edit().putBoolean("intro", true).apply(); setup = !prefs.contains("name"); intro = false }
+                    else Setup(prefs, { step = it }) { setup = false }
+                }
+            }
         }
     }
 }

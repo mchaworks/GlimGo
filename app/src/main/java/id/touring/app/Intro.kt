@@ -1,30 +1,104 @@
 package id.touring.app
 
+import android.content.Intent
+import android.content.SharedPreferences
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
-/** Sekali saja: logo meletup lalu nama app. */
-@Composable fun Intro(done: () -> Unit) {
-    // Android 12+: logo sudah diantar splash, jadi diam di tempat; teksnya yang menyusul
-    val pop = remember { Animatable(if (android.os.Build.VERSION.SDK_INT >= 31) 1f else 0f) }
-    val text = remember { Animatable(0f) }
-    LaunchedEffect(Splash.ready) { if (Splash.ready) text.animateTo(1f, tween(600, 350, FastOutSlowInEasing)) }
+/** Halaman pertama setup: logo diantar splash, sisanya menyusul bergantian. */
+@Composable fun Intro(p: SharedPreferences, done: () -> Unit) {
+    val c = LocalContext.current
+    val pick = rememberLauncherForActivityResult(OpenDocument()) { uri ->
+        if (uri != null) restore(c, p, uri)
+            .onSuccess { Toast.makeText(c, it, Toast.LENGTH_LONG).show(); done() }
+            .onFailure { Toast.makeText(c, "File cadangan tidak bisa dipulihkan", Toast.LENGTH_LONG).show() }
+    }
+    // Android 12+: logo sudah diantar splash, jadi diam di tempat
+    val pop = remember { Animatable(if (Build.VERSION.SDK_INT >= 31) 1f else 0f) }
     LaunchedEffect(Unit) { pop.animateTo(1f, spring(dampingRatio = .4f, stiffness = 220f)) }
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Logo(160.dp, Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value; rotationZ = (1f - pop.value) * -90f })
-            Text("glimgo", Modifier.graphicsLayer { alpha = text.value; translationY = (1 - text.value) * 24.dp.toPx() }, style = MaterialTheme.typography.displayMediumEmphasized, color = MaterialTheme.colorScheme.primary)
-            Text("Catat setiap perjalananmu", Modifier.graphicsLayer { alpha = text.value; translationY = (1 - text.value) * 36.dp.toPx() }, style = MaterialTheme.typography.titleMedium)
+    val scheme = MaterialTheme.colorScheme
+
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 32.dp, vertical = 24.dp)) {
+        FilledTonalButton(
+            onClick = { pick.launch(arrayOf("application/json", "application/octet-stream")) },
+            shapes = ButtonDefaults.shapes(),
+            colors = ButtonDefaults.filledTonalButtonColors(containerColor = scheme.onSurface.copy(alpha = .12f), contentColor = scheme.onSurface),
+            contentPadding = PaddingValues(horizontal = 24.dp),
+            modifier = Modifier.glide("restore").rise(900, -32f).heightIn(48.dp),
+        ) {
+            Icon(Icons.Rounded.Restore, null)
+            Text("Pulihkan data", Modifier.padding(start = 12.dp))
         }
-        val h = ButtonDefaults.LargeContainerHeight
-        Button(onClick = done, shapes = ButtonDefaults.shapesFor(h),
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp).fillMaxWidth().heightIn(h)) {
-            Text("Mulai", style = ButtonDefaults.textStyleFor(h))
+        // bisa digulir supaya aman di layar pendek atau huruf besar
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Bottom) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // jangan bungkus logo dengan animasi posisi: splash mengukur letaknya sejak awal
+                Logo(56.dp, Modifier.glide("logo").graphicsLayer { scaleX = pop.value; scaleY = pop.value; rotationZ = (1f - pop.value) * -90f })
+                Spacer(Modifier.width(4.dp))
+                ShapeRow()
+            }
+            Spacer(Modifier.height(24.dp))
+            val title = MaterialTheme.typography.displaySmallEmphasized.copy(fontSize = 40.sp, lineHeight = 48.sp)
+            Column(Modifier.glide("w-title")) {
+                Text("Selamat datang", Modifier.rise(760), style = title)
+                Text("di glimgo", Modifier.rise(840), style = title)
+            }
+            Box(Modifier.padding(top = 16.dp).glide("w-sub")) {
+                Text("Catat setiap perjalananmu. Kita siapkan dulu, sebentar saja.",
+                    Modifier.rise(920), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
+            }
         }
+        Spacer(Modifier.height(72.dp))
+        Row(Modifier.rise(1000, 56f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            OutlinedIconButton(
+                onClick = { runCatching { c.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } },
+                shapes = IconButtonDefaults.shapes(),
+                border = BorderStroke(2.dp, scheme.onSurface),
+                modifier = Modifier.size(64.dp),
+            ) { Icon(Icons.Rounded.AccessibilityNew, "Aksesibilitas", tint = scheme.onSurface) }
+            Button(onClick = done, shapes = ButtonDefaults.shapesFor(ButtonDefaults.MediumContainerHeight),
+                modifier = Modifier.glide("cta").weight(1f).heightIn(64.dp)) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowForward, null)
+                Text("Mulai", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
+            }
+        }
+    }
+}
+
+/** Muncul dari bawah (atau atas bila [from] negatif) setelah splash mulai pergi. */
+@Composable private fun Modifier.rise(after: Int, from: Float = 28f): Modifier {
+    val t = remember { Animatable(0f) }
+    LaunchedEffect(Splash.ready) {
+        if (Splash.ready) { delay(after.toLong()); t.animateTo(1f, spring(dampingRatio = .7f, stiffness = 200f)) }
+    }
+    return graphicsLayer { alpha = t.value.coerceIn(0f, 1f); translationY = (1f - t.value) * from.dp.toPx() }
+}
+
+/** Empat bentuk M3 Expressive, muncul bergantian lalu diam. */
+@Composable private fun ShapeRow() {
+    listOf(MaterialShapes.Cookie9Sided, MaterialShapes.Circle, MaterialShapes.Triangle, MaterialShapes.Square).forEachIndexed { i, kind ->
+        Box((if (i == 0) Modifier.glide("w-shape") else Modifier).rise(620 + i * 90, 16f)
+            .size(30.dp).background(MaterialTheme.colorScheme.primary, kind.toShape()))
     }
 }
