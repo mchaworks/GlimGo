@@ -1,5 +1,6 @@
 package id.touring.app
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -38,39 +39,61 @@ val Sport.icon get() = when (this) {
         }
     }
 
-/** Tombol pilihan olahraga; membuka daftar di bottom sheet. */
+/** Pilih kategori dulu, lalu olahraga atau kendaraan. */
 @Composable fun SportPicker(selected: Int, pick: (Int) -> Unit) {
+    val c = androidx.compose.ui.platform.LocalContext.current
     var open by rememberSaveable { mutableStateOf(false) }
-    val now = sport(selected)
+    var tab by rememberSaveable { mutableIntStateOf(if (selected == 0) 1 else 0) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var car by rememberSaveable { mutableStateOf(false) }
+    var list by remember { mutableStateOf(Vehicles.load(c).filter { !it.deleted }) }
+    LaunchedEffect(Unit) {
+        if (Ride.state == 0 && list.none { it.id == Ride.vehicleId }) Vehicles.default(c).let { Ride.vehicleId = it?.id ?: ""; Ride.car = it?.car ?: false }
+    }
+    LaunchedEffect(Ride.ask) { if (Ride.ask) { open = true; Ride.ask = false } }
+    val chosen = list.find { it.id == Ride.vehicleId }
     FilledTonalButton(onClick = { open = true }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(56.dp)) {
-        Icon(now.icon, null)
-        Text(now.label, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
-        Icon(Icons.Rounded.KeyboardArrowUp, "Ganti olahraga")
+        Icon(if (selected != 0) sport(selected).icon else if (Ride.car) Icons.Rounded.DirectionsCar else Icons.Rounded.TwoWheeler, null)
+        Text(if (selected != 0) sport(selected).label else chosen?.name ?: "Pilih kendaraan", Modifier.weight(1f).padding(start = 12.dp), maxLines = 1)
+        Icon(Icons.Rounded.KeyboardArrowUp, "Ganti aktivitas")
     }
     if (open) ModalBottomSheet(onDismissRequest = { open = false }) {
         BlurBehind()
-        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
-            item { Text("Pilih olahraga", style = MaterialTheme.typography.headlineSmallEmphasized) }
-            listOf("Di atas roda" to false, "Pakai kaki" to true).forEach { (group, foot) ->
-                val list = Sport.entries.filter { it.foot == foot }
-                item { Text(group, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
-                itemsIndexed(list) { i, s ->
-                    SegmentedListItem(onClick = { pick(s.ordinal); open = false }, shapes = ListItemDefaults.segmentedShapes(i, list.size),
-                        modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap),
-                        leadingContent = { ShapeIcon(MaterialShapes.Cookie9Sided.toShape(), 48) { Icon(s.icon, null) } },
-                        supportingContent = { Text(if (s.foot) "Pace per km" else "Kecepatan km/jam") },
-                        trailingContent = { if (s == now) Icon(Icons.Rounded.CheckCircle, "Dipilih", tint = MaterialTheme.colorScheme.primary) },
-                    ) { Text(s.label, style = MaterialTheme.typography.titleMedium) }
+        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { Segments(listOf("Olahraga", "Touring"), tab) { tab = it } }
+            item {
+                androidx.compose.animation.AnimatedContent(tab, label = "kategori") { t ->
+                    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                        if (t == 0) Sport.entries.drop(1).let { all -> all.forEachIndexed { i, s ->
+                            Choice(i, all.size, s.icon, s.label, if (s.foot) "Pace per km" else "Kecepatan km/jam", s.ordinal == selected) { pick(s.ordinal); open = false }
+                        } } else {
+                            list.forEachIndexed { i, v ->
+                                Choice(i, list.size, if (v.car) Icons.Rounded.DirectionsCar else Icons.Rounded.TwoWheeler, v.name,
+                                    if (v.car) "Mobil" else "Motor", selected == 0 && v.id == Ride.vehicleId) { Ride.vehicleId = v.id; Ride.car = v.car; pick(0); open = false }
+                            }
+                            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Nama kendaraan baru") }, singleLine = true, shape = ControlShape)
+                            Segments(listOf("Motor", "Mobil"), if (car) 1 else 0, Modifier.padding(vertical = 8.dp)) { car = it == 1 }
+                            Button(enabled = name.isNotBlank(), shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(56.dp),
+                                onClick = { Vehicles.add(c, name, car); list = Vehicles.load(c).filter { !it.deleted }; name = "" }) { Text("Tambah kendaraan") }
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-/** Saringan riwayat per olahraga; -1 = semua. */
+@Composable private fun Choice(i: Int, count: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, note: String, on: Boolean, pick: () -> Unit) =
+    SegmentedListItem(onClick = pick, shapes = ListItemDefaults.segmentedShapes(i, count),
+        leadingContent = { ShapeIcon(MaterialShapes.Cookie9Sided.toShape(), 48) { Icon(icon, null) } },
+        supportingContent = { Text(note) },
+        trailingContent = { if (on) Icon(Icons.Rounded.CheckCircle, "Dipilih", tint = MaterialTheme.colorScheme.primary) },
+    ) { Text(label, style = MaterialTheme.typography.titleMedium) }
+
+/** Saringan riwayat: kategori lalu jenis olahraga. */
 @Composable fun SportFilter(selected: Int, pick: (Int) -> Unit) =
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        (listOf(-1) + Sport.entries.indices).forEach { i ->
-            ToggleButton(checked = selected == i, onCheckedChange = { _ -> pick(i) }) { Text(if (i < 0) "Semua jenis" else sport(i).label) }
+        (listOf(-1 to "Semua jenis", -2 to "Olahraga", -3 to "Motor", -4 to "Mobil") + Sport.entries.drop(1).map { it.ordinal to it.label }).forEach { (i, label) ->
+            ToggleButton(checked = selected == i, onCheckedChange = { _ -> pick(i) }) { Text(label) }
         }
     }

@@ -65,8 +65,8 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
 }
 
 /** Ikon di dalam bentuk MaterialShapes. */
-@Composable fun ShapeIcon(shape: androidx.compose.ui.graphics.Shape, size: Int, content: @Composable () -> Unit) {
-    Surface(Modifier.size(size.dp), shape = shape, color = MaterialTheme.colorScheme.primaryContainer) {
+@Composable fun ShapeIcon(shape: androidx.compose.ui.graphics.Shape, size: Int, color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primaryContainer, content: @Composable () -> Unit) {
+    Surface(Modifier.size(size.dp), shape = shape, color = color) {
         Box(contentAlignment = Alignment.Center) { content() }
     }
 }
@@ -74,7 +74,7 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
 @Composable fun Home(prefs: SharedPreferences, edit: () -> Unit) {
     val c = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(if (Ride.state != 0) 1 else 0) }
-    var trips by remember { mutableStateOf(Store.load(c)) }
+    var trips by remember { mutableStateOf(Vehicles.migrateTrips(c, prefs, Store.load(c))) }
     var open by remember { mutableStateOf<Trip?>(null) }
     val motion = MaterialTheme.motionScheme
     val riding = tab == 1 && Ride.state == 1 // mode berkendara: navigasi disembunyikan
@@ -105,7 +105,7 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
                     val next = listOf(trip) + trips
                     Store.save(c, next).also { ok -> if (ok) { trips = next; tab = 0 } }
                 }
-                else -> Garage(prefs, trips.filter { it.type == 0 }, edit) { tab = 0 }
+                else -> Garage(prefs, trips, { next -> Store.save(c, next).also { ok -> if (ok) trips = next } }, edit) { tab = 0 }
             }
         }
         AnimatedVisibility(open == null && !riding, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp),
@@ -113,7 +113,7 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
             val scheme = MaterialTheme.colorScheme
             Row(Modifier.glass(back, CircleShape, scheme.surfaceContainerHigh.copy(alpha = .55f), 24.dp).padding(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                listOf("Beranda" to Icons.Rounded.Home, "Gas" to Icons.Rounded.Navigation, "Garasi" to Icons.Rounded.TwoWheeler).forEachIndexed { i, (label, icon) ->
+                listOf("Beranda" to Icons.Rounded.Home, "Gas" to Icons.Rounded.Navigation, "Garasi" to Icons.Rounded.Garage).forEachIndexed { i, (label, icon) ->
                     ToggleButton(checked = tab == i, onCheckedChange = { tab = i }, modifier = Modifier.height(56.dp),
                         shapes = ToggleButtonShapes(CircleShape, CircleShape, CircleShape),
                         colors = ToggleButtonDefaults.colors(

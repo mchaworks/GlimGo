@@ -40,7 +40,8 @@ fun category(t: Trip) = if (!t.imported) 1 else if (t.sourcePackageName == MI_FI
 /** Sumber sama: id atau waktu persis. Sumber lain: mulai DAN selesai berdekatan (2 menit). */
 fun isDuplicate(s: Session, t: Trip): Boolean {
     if (t.sourceRecordId == s.id && (t.sourcePackageName.isEmpty() || t.sourcePackageName == s.pkg)) return true
-    if (t.type != s.type) return false
+    fun family(type: Int) = if (type == Sport.Trail.ordinal) Sport.Lari.ordinal else type
+    if (family(t.type) != family(s.type)) return false
     val m = s.meters
     if (m != null && abs(t.km * 1000 - m) > m * 0.15) return false
     val window = if (t.imported && t.sourcePackageName == s.pkg) 5_000L else 120_000L

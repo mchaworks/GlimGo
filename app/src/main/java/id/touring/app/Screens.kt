@@ -73,26 +73,36 @@ private fun share(c: Context, text: String) =
     var kind by rememberSaveable { mutableIntStateOf(-1) }
     var from by rememberSaveable { mutableIntStateOf(0) }
     val now = System.currentTimeMillis()
-    fun within(days: Int) = trips.filter { it.date > now - days * 86_400_000L }
-    val shown = remember(trips, filter, kind, from) { (when (filter) { 1 -> within(7); 2 -> within(30); else -> trips }).filter { (kind < 0 || it.type == kind) && (from == 0 || category(it) == from) } }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Vehicles.migrate(context, prefs)
+    val vehicles = remember(trips) { Vehicles.load(context) }
+    fun within(days: Int) = trips.filter { it.date >= since(days, now) && it.date <= now }
+    val shown = remember(trips, filter, kind, from) { (when (filter) { 1 -> within(7); 2 -> within(30); else -> trips }).filter { matches(it, kind, vehicles) && (from == 0 || category(it) == from) } }
     val today = LocalDate.now()
     fun day(t: Trip) = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault()).toLocalDate()
-    val week = remember(trips, today) { trips.filter { it.type == 0 && day(it) > today.minusDays(7) } }
-    val weekKm = week.sumOf { it.km }
-    val range = prefs.number("tank") * prefs.number("kmpl")
-    val used = if (range > 0) (weekKm / range).toFloat() else 0f
+    val week = remember(trips, today) { trips.filter { day(it) > today.minusDays(7) && day(it) <= today } }
     val hello = when (LocalTime.now().hour) { in 4..10 -> "Pagi"; in 11..14 -> "Siang"; in 15..17 -> "Sore"; else -> "Malam" }
 
-    Page(listOf(hello, prefs.getString("name", "")!!).filter { it.isNotBlank() }.joinToString(", "), prefs.getString("bike", "")!!) {
+    Page(listOf(hello, prefs.getString("name", "")!!).filter { it.isNotBlank() }.joinToString(", "), trips.maxByOrNull { it.date }?.let { "Terakhir: ${title(it, vehicles)}, ${"%.1f".format(it.km)} km" } ?: "Siap bergerak?") {
         item {
             val days = (6 downTo 0).map { today.minusDays(it.toLong()) }
             WeekHero(days.map { listOf("Sn", "Sl", "Rb", "Km", "Jm", "Sb", "Mg")[it.dayOfWeek.value - 1] },
-                days.map { d -> week.filter { day(it) == d }.sumOf { it.km } }, week.size)
+                days.map { d -> week.filter { day(it) == d }.sumOf { it.km } },
+                days.map { d -> week.filter { day(it) == d }.let { "${it.size} sesi · ${clock(it.sumOf { t -> t.sec })}" } } +
+                    "${week.size} sesi · ${clock(week.sumOf { it.sec })} · ${week.map { day(it) }.distinct().size} hari aktif")
         }
-        item { HomeTiles(used, trips.maxByOrNull { it.date }, open) }
+        item { HomeSummary(trips, vehicles, open) }
+        items(vehicles.filter { x -> !x.deleted && week.any { it.type == 0 && it.vehicleId == x.id } }) { x ->
+            val km = week.filter { it.type == 0 && it.vehicleId == x.id }.sumOf { it.km }
+            val text = listOfNotNull(fuelText(km, x)?.let { "7 hari $it" }, remaining(x, trips)?.let { "sisa %.0f km".format(it) })
+            if (text.isNotEmpty()) Surface(Modifier.fillMaxWidth().padding(top = 8.dp), shape = ControlShape,
+                color = if (x.car) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.tertiaryContainer) {
+                Text("Perkiraan BBM ${x.name}: ${text.joinToString(" · ")}", Modifier.padding(16.dp))
+            }
+        }
         item {
-            Button(onClick = ride, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(64.dp)) {
-                Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Gas sekarang", style = MaterialTheme.typography.titleLargeEmphasized)
+            Button(onClick = { if (Ride.state == 0) Ride.ask = true; ride() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(64.dp)) {
+                Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Mulai aktivitas", style = MaterialTheme.typography.titleLargeEmphasized)
             }
         }
         item { sync() }
@@ -143,7 +153,7 @@ private fun share(c: Context, text: String) =
                     onClick = { open(t) }, shapes = ListItemDefaults.segmentedShapes(i, shown.size),
                     modifier = Modifier.animateItem().padding(bottom = ListItemDefaults.SegmentedGap),
                     leadingContent = { ShapeIcon(MaterialShapes.Cookie9Sided.toShape(), 56) { Trace(t.pts, Modifier.size(36.dp)) } },
-                    supportingContent = { Text("${sport(t.type).label + if (sport(t.type).foot) " ${pace(runMs(t), t.km)}/km" else ""}${if (t.imported) " · ${sourceName(t)}" else ""} · ${date(t.date)} · ${clock(t.sec)}") },
+                    supportingContent = { Text("${title(t, vehicles) + if (sport(t.type).foot) " ${pace(runMs(t), t.km)}/km" else ""}${if (t.imported) " · ${sourceName(t)}" else ""} · ${date(t.date)} · ${clock(t.sec)}") },
                 ) { Text((if (t.title.isBlank()) "" else "${t.title} · ") + "%.1f km".format(t.km), Modifier.shared("km${t.date}"), style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1) }
             }
         }
@@ -176,7 +186,7 @@ private fun share(c: Context, text: String) =
         Box(Modifier.fillMaxWidth().weight(1f)) {
             val back = rememberBackdrop()
             Map(line = t.pts, fit = t.pts, modifier = Modifier.fillMaxSize(), backdrop = back)
-            Header(t.title.ifBlank { sport(t.type).label }, date(t.date), Modifier.glass(back, HeaderShape), close)
+            Header(t.title.ifBlank { title(t, Vehicles.load(LocalContext.current)) }, date(t.date), Modifier.glass(back, HeaderShape), close)
         }
         Column(Modifier.weight(1.4f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("%.1f km".format(t.km), Modifier.shared("km${t.date}"), style = MaterialTheme.typography.displayLargeEmphasized)
@@ -195,6 +205,9 @@ private fun share(c: Context, text: String) =
                 Tile(Icons.Rounded.Pause, clock((t.sec - movingSec).coerceAtLeast(0)), "berhenti", Modifier.weight(1f))
             }
             val still = if (sport(t.type).foot) GpsFilter.RUN_STILL else GpsFilter.STILL
+            if (t.type == 0) Vehicles.load(LocalContext.current).find { it.id == t.vehicleId }?.let { x ->
+                Text("Kendaraan: ${x.name}" + (fuelText(t.km, x)?.let { "\nPerkiraan BBM: $it" } ?: ""))
+            }
             if (t.imported) Text("Diimpor dari ${sourceName(t)} lewat Health Connect")
             t.hr?.let { Text("Detak jantung rata-rata $it bpm") }
             if (sport(t.type).foot) {
@@ -261,38 +274,94 @@ private fun share(c: Context, text: String) =
     )
 }
 
-@Composable fun Garage(prefs: SharedPreferences, trips: List<Trip>, edit: () -> Unit, back: () -> Unit) {
+@Composable fun Garage(prefs: SharedPreferences, trips: List<Trip>, save: (List<Trip>) -> Boolean, edit: () -> Unit, back: () -> Unit) {
     val c = LocalContext.current
-    val bike = prefs.getString("bike", "")!!.ifBlank { "Motorku" }
-    val range = prefs.number("tank") * prefs.number("kmpl")
-    val total = trips.sumOf { it.km }
-    val rows = listOf(
-        Triple(Icons.Rounded.LocalGasStation, "%.0f km".format(range), "perkiraan jarak tangki penuh"),
-        Triple(Icons.Rounded.Route, "%.1f km".format(total), "total jarak"),
-        Triple(Icons.Rounded.Flag, "${trips.size}", "jumlah trip"),
-        Triple(Icons.Rounded.Speed, "${trips.maxOfOrNull { it.top } ?: 0} km/jam", "kecepatan tertinggi"),
-    )
-    Page("Garasi", prefs.getString("name", "")!!, back) {
-        item {
-            Column(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                FunShape(160.dp) { Icon(Icons.Rounded.TwoWheeler, null, Modifier.size(80.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
-                Text(bike, style = MaterialTheme.typography.headlineMediumEmphasized)
+    var list by remember { mutableStateOf(Vehicles.load(c)) }
+    var sel by rememberSaveable { mutableStateOf("") }
+    var form by remember { mutableStateOf<Vehicle?>(null) }
+    var confirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    var main by remember { mutableStateOf(Vehicles.default(c)?.id) }
+    fun put(v: Vehicle) { Vehicles.put(c, v); list = Vehicles.load(c) }
+    val v = list.find { it.id == sel && !it.deleted }
+    androidx.activity.compose.BackHandler(v != null) { sel = "" }
+    Page(v?.name ?: "Garasi", v?.let { if (it.car) "Mobil" else "Motor" } ?: "Motor dan mobilmu", if (v == null) back else ({ sel = "" })) {
+        if (v == null) {
+            val active = list.filter { !it.deleted }
+            itemsIndexed(active) { i, x ->
+                SegmentedListItem(onClick = { sel = x.id }, shapes = ListItemDefaults.segmentedShapes(i, active.size),
+                    modifier = Modifier.animateItem().padding(bottom = ListItemDefaults.SegmentedGap),
+                    leadingContent = { ShapeIcon(MaterialShapes.Cookie9Sided.toShape(), 48) { Icon(if (x.car) Icons.Rounded.DirectionsCar else Icons.Rounded.TwoWheeler, null) } },
+                    supportingContent = { Text((if (x.car) "Mobil" else "Motor") + if (x.id == main) " · utama" else "") },
+                ) { Text(x.name, style = MaterialTheme.typography.titleMedium) }
             }
-        }
-        itemsIndexed(rows) { i, (icon, value, label) ->
-            SegmentedListItem(
-                onClick = {}, shapes = ListItemDefaults.segmentedShapes(i, rows.size),
-                modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap),
-                leadingContent = { Icon(icon, null) }, supportingContent = { Text(label) },
-            ) { Text(value, style = MaterialTheme.typography.titleLargeEmphasized) }
-        }
-        item {
-            ButtonGroup(overflowIndicator = { ButtonGroupDefaults.OverflowIndicator(it) }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
-                clickableItem(onClick = edit, label = "Ubah data", weight = 1f)
-                clickableItem(onClick = { share(c, "$bike: " + "%.1f km dalam %d trip".format(total, trips.size)) }, label = "Bagikan", weight = 1f)
+            item { Button(onClick = { form = Vehicle("v${System.currentTimeMillis()}", false, "") }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text("Tambah kendaraan") } }
+            item { TextButton(onClick = edit) { Text("Ubah profil") } }
+        } else {
+            val own = trips.filter { it.type == 0 && it.vehicleId == v.id }.sortedByDescending { it.date }
+            val km = own.sumOf { it.km }
+            val rows = listOfNotNull("Total jarak" to "%.1f km".format(km), "Jumlah trip" to "${own.size}",
+                "Total durasi" to clock(own.sumOf { it.sec }), "Rata-rata per trip" to "%.1f km".format(if (own.isEmpty()) 0.0 else km / own.size),
+                fuelText(km, v)?.let { "Perkiraan BBM terpakai" to it },
+                (v.tank * v.kmpl).takeIf { it > 0 }?.let { "Perkiraan jarak tangki penuh" to "%.0f km".format(it) },
+                remaining(v, trips)?.let { "Perkiraan sisa jarak" to "%.0f km".format(it) })
+            itemsIndexed(rows) { i, (label, value) ->
+                SegmentedListItem(onClick = {}, shapes = ListItemDefaults.segmentedShapes(i, rows.size),
+                    modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap), supportingContent = { Text(label) },
+                ) { Text(value, style = MaterialTheme.typography.titleLargeEmphasized) }
             }
+            item {
+                Column(Modifier.padding(top = 12.dp)) {
+                    Button(onClick = { put(v.copy(filledAt = System.currentTimeMillis())) }, modifier = Modifier.fillMaxWidth()) { Text("Tangki baru diisi penuh") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { form = v }) { Text("Ubah") }
+                        TextButton(enabled = v.id != main, onClick = {
+                            Vehicles.setDefault(c, v.id); main = v.id
+                            if (Ride.state == 0) { Ride.vehicleId = v.id; Ride.car = v.car }
+                        }) { Text("Jadikan utama") }
+                        TextButton(enabled = Ride.state == 0 || Ride.vehicleId != v.id, onClick = {
+                            confirm = "Hapus ${v.name}? Riwayat tetap disimpan." to {
+                                put(v.copy(deleted = true)); main = Vehicles.default(c)?.id; sel = ""
+                                if (Ride.vehicleId == v.id) Ride.vehicleId = ""
+                            }
+                        }) { Text("Hapus") }
+                    }
+                    val loose = trips.count { it.type == 0 && it.vehicleId.isEmpty() }
+                    if (loose > 0) OutlinedButton(onClick = {
+                        confirm = "Kaitkan $loose trip tanpa kendaraan ke ${v.name}?" to {
+                            if (!save(trips.map { if (it.type == 0 && it.vehicleId.isEmpty()) it.copy(vehicleId = v.id) else it }))
+                                Toast.makeText(c, "Gagal menyimpan", Toast.LENGTH_LONG).show()
+                        }
+                    }) { Text("Kaitkan $loose trip lama") }
+                }
+            }
+            items(own.size) { i -> ListItem(headlineContent = { Text("%.1f km".format(own[i].km)) }, supportingContent = { Text("${date(own[i].date)} · ${clock(own[i].sec)}") }) }
         }
     }
+    form?.let { VehicleForm(it, trips.none { t -> t.vehicleId == it.id }, { form = null }) { new -> put(new); main = Vehicles.default(c)?.id; form = null } }
+    confirm?.let { (text, run) ->
+        AlertDialog(onDismissRequest = { confirm = null }, text = { Text(text) },
+            confirmButton = { TextButton(onClick = { run(); confirm = null }) { Text("Ya") } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Batal") } })
+    }
+}
+
+@Composable private fun VehicleForm(v: Vehicle, canType: Boolean, close: () -> Unit, done: (Vehicle) -> Unit) {
+    var car by remember { mutableStateOf(v.car) }
+    fun num(d: Double) = if (d > 0) d.toString().removeSuffix(".0") else ""
+    val f = remember { mutableStateListOf(v.name, v.brand, v.model, v.nick, v.fuel, num(v.tank), num(v.kmpl), num(v.price)) }
+    fun n(i: Int) = f[i].replace(',', '.').toDoubleOrNull()?.takeIf { it >= 0 && it.isFinite() } ?: 0.0
+    AlertDialog(onDismissRequest = close, title = { Text("Kendaraan") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (canType) Segments(listOf("Motor", "Mobil"), if (car) 1 else 0) { car = it == 1 }
+                listOf("Nama", "Merek", "Model", "Julukan / pelat (opsional)", "Jenis BBM", "Kapasitas tangki (L)", "Konsumsi (km/L)", "Harga BBM per liter (opsional)")
+                    .forEachIndexed { i, label -> OutlinedTextField(f[i], { f[i] = it }, label = { Text(label) }, singleLine = true) }
+            }
+        },
+        confirmButton = { TextButton(enabled = f[0].isNotBlank(), onClick = {
+            done(v.copy(car = car, name = f[0].trim(), brand = f[1], model = f[2], nick = f[3], fuel = f[4], tank = n(5), kmpl = n(6), price = n(7)))
+        }) { Text("Simpan") } },
+        dismissButton = { TextButton(onClick = close) { Text("Batal") } })
 }
 
 /** Grafik terhadap jarak; ketuk atau geser untuk melihat nilai. Nilai kosong memutus garis. */

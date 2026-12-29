@@ -19,7 +19,7 @@ private val KEYS = listOf("name", "bike", "tank", "kmpl", "sports")
     val save = rememberLauncherForActivityResult(CreateDocument("application/json")) { uri ->
         if (uri != null) say(runCatching {
             val prof = JSONObject(); KEYS.forEach { k -> p.getString(k, null)?.let { prof.put(k, it) } }
-            val all = JSONObject().put("app", "glimgo").put("v", 1).put("profile", prof).put("trips", JSONArray(Store.encode(Store.load(c))))
+            val all = JSONObject().put("app", "glimgo").put("v", 1).put("profile", prof).put("vehicles", Vehicles.export(c)).put("trips", JSONArray(Store.encode(Store.load(c))))
             c.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(all.toString().toByteArray()) }
             "Cadangan tersimpan"
         }.getOrDefault("Gagal mencadangkan"))
@@ -35,6 +35,7 @@ private val KEYS = listOf("name", "bike", "tank", "kmpl", "sports")
             val merged = (old + incoming).distinctBy { it.date }.sortedByDescending { it.date }
             check(Store.save(c, merged))
             p.edit().apply { KEYS.forEach { k -> if (prof.has(k)) putString(k, prof.getString(k)) } }.apply()
+            all.optJSONArray("vehicles")?.let { Vehicles.restore(c, it, p) }
             restored()
             "Dipulihkan, ${merged.size - old.size} aktivitas ditambahkan"
         }.getOrDefault("File cadangan tidak bisa dipulihkan"))

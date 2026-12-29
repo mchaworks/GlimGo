@@ -23,13 +23,13 @@ private val cache = HashMap<Int, Pair<List<Trip>, Stats>>()
         Segments(listOf("7 hari", "30 hari", "Semua"), listOf(7, 30, 0).indexOf(days)) { days = listOf(7, 30, 0)[it] }
         val s = s
         if (s == null) { Text("Menghitung..."); return@Column }
-        Section("Keseluruhan", "${s.count} aktivitas · %.1f km · ${clock(s.sec)}".format(s.km))
+        val now = System.currentTimeMillis()
+        val shown = if (days == 0) trips else trips.filter { it.date >= since(days, now) && it.date <= now }
+        Section("Keseluruhan", "${s.count} aktivitas · %.1f km · ${clock(s.sec)}".format(s.km), "${activeDays(shown)} hari aktif")
         Section("Lari", "${s.runs} lari · %.1f km".format(s.runKm),
             "Pace rata-rata ${time(s.runPaceMs.takeIf { it > 0 })}" + if (s.runFallback > 0) " (${s.runFallback} memakai durasi)" else "",
             "Rolling 1 km terbaik ${time(s.rolling)}", "KM tercepat ${time(s.fastest)}")
-        if (s.others.isNotEmpty()) Section("Lainnya", *s.others.toTypedArray())
-        Section("Touring", "${s.tours} trip · %.1f km".format(s.tourKm),
-            "Rata-rata ${s.tourKmh} km/jam · maksimum ${s.tourTop?.let { "$it km/jam" } ?: "--"}")
+        sections(shown, Vehicles.load(androidx.compose.ui.platform.LocalContext.current)).forEach { (name, lines) -> Section(name, *lines.toTypedArray()) }
     }
 }
 

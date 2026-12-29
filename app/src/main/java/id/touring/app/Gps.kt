@@ -22,6 +22,9 @@ object Ride {
     var moving = 0L
     val log = mutableListOf<P>()
     val climb = Climb()
+    var vehicleId by mutableStateOf("")
+    var car by mutableStateOf(false)
+    var ask by mutableStateOf(false)
     private var seen = 0L
     fun gps() = now() - seen < 5000
     var here by mutableStateOf<GeoPoint?>(null)
@@ -40,6 +43,7 @@ object Ride {
     fun init(c: Context) {
         if (journal != null) return
         val j = Journal(File(c.filesDir, "ride.log")); journal = j
+        c.getSharedPreferences("ride", 0).let { vehicleId = it.getString("id", "")!!; car = it.getBoolean("car", false) }
         val s = runCatching { j.read() }.getOrNull() ?: return
         km = s.km; top = s.top; acc = s.ms
         type = s.type; moving = s.moving; climb.gain = s.gain; log.addAll(s.pts)
@@ -92,7 +96,7 @@ class GpsService : Service() {
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("ride", "Trip", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(this, "ride").setSmallIcon(R.drawable.ic).setContentTitle("Trip sedang direkam").setContentIntent(open).build()
+        val n = Notification.Builder(this, "ride").setSmallIcon(R.drawable.ic).setContentTitle("Aktivitas sedang direkam").setContentIntent(open).build()
         val started = runCatching {
             if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION) else startForeground(1, n)
         }.isSuccess
@@ -111,7 +115,7 @@ data class Trip(val date: Long, val km: Double, val sec: Long, val top: Int, val
     val title: String = "", val desc: String = "", val isPublic: Boolean = false,
     val sourceRecordId: String = "", val hr: Int? = null,
     val sourcePackageName: String = "", val sourceDisplayName: String = "", val importProvider: String = "",
-    val startMs: Long = 0, val routeState: String = "") {
+    val startMs: Long = 0, val routeState: String = "", val vehicleId: String = "") {
     val imported get() = importProvider.isNotEmpty()
     val begin get() = if (startMs > 0) startMs else log.firstOrNull()?.time?.takeIf { it > 0 } ?: (date - sec * 1000)
 }
@@ -134,14 +138,14 @@ object Store {
                 o.optInt("a", 0), o.optLong("m", -1), if (o.has("g")) o.getDouble("g") else null,
                 (0 until p.length()).map { p.getJSONArray(it) }.filter { it.length() >= 5 }.map {
                     P(it.getDouble(0), it.getDouble(1), it.getLong(2), it.getLong(3), it.getDouble(4), if (it.length() > 5) it.getDouble(5) else null) }, o.optString("n"), o.optString("x"), o.optBoolean("v"), o.optString("h"), if (o.has("hr")) o.getInt("hr") else null,
-                o.optString("sp"), o.optString("sn"), o.optString("ip", if (o.optString("h").isNotEmpty()) "health_connect" else ""), o.optLong("st"), o.optString("rs"))
+                o.optString("sp"), o.optString("sn"), o.optString("ip", if (o.optString("h").isNotEmpty()) "health_connect" else ""), o.optLong("st"), o.optString("rs"), o.optString("vi"))
         }
     }
     fun encode(list: List<Trip>): String {
         val a = JSONArray()
         list.forEach { t ->
             a.put(JSONObject().put("d", t.date).put("k", t.km).put("s", t.sec).put("t", t.top)
-                .put("a", t.type).put("m", t.moving).putOpt("g", t.gain).put("n", t.title).put("x", t.desc).put("v", t.isPublic).put("h", t.sourceRecordId).putOpt("hr", t.hr).put("sp", t.sourcePackageName).put("sn", t.sourceDisplayName).put("ip", t.importProvider).put("st", t.startMs).put("rs", t.routeState)
+                .put("a", t.type).put("m", t.moving).putOpt("g", t.gain).put("n", t.title).put("x", t.desc).put("v", t.isPublic).put("h", t.sourceRecordId).putOpt("hr", t.hr).put("sp", t.sourcePackageName).put("sn", t.sourceDisplayName).put("ip", t.importProvider).put("st", t.startMs).put("rs", t.routeState).put("vi", t.vehicleId)
                 .put("p", JSONArray(if (t.log.size == t.pts.size) t.log.map { JSONArray().put(it.lat).put(it.lon).put(it.time).put(it.ms).put(it.km).apply { it.alt?.let { v -> put(v) } } }
                     else t.pts.map { JSONArray().put(it.latitude).put(it.longitude) })))
         }
@@ -174,7 +178,7 @@ fun places(q: String, near: GeoPoint?): List<Place> {
 
 /** Rute dari server publik Valhalla (FOSSGIS), sesuai jenis olahraga. */
 fun fetchRoute(a: GeoPoint, b: GeoPoint, type: Int): Route {
-    val mode = if (sport(type).foot) "pedestrian" else if (sport(type) == Sport.Sepeda) "bicycle" else "motorcycle"
+    val mode = if (sport(type).foot) "pedestrian" else if (sport(type) == Sport.Sepeda) "bicycle" else if (Ride.car) "auto" else "motorcycle"
     val options = if (mode == "motorcycle") ""","costing_options":{"motorcycle":{"use_highways":0,"use_tolls":0}}""" else ""
     val q = """{"locations":[{"lat":${a.latitude},"lon":${a.longitude}},{"lat":${b.latitude},"lon":${b.longitude}}],"costing":"$mode"$options}"""
     val c = URL("https://valhalla1.openstreetmap.de/route?json=" + URLEncoder.encode(q, "UTF-8")).openConnection()

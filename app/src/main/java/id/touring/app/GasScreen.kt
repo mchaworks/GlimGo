@@ -176,6 +176,7 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
                 }
                 if (Ride.state != 0) Text("Gerak ${clock(Ride.moving / 1000)} · Berhenti ${clock((secs - Ride.moving / 1000).coerceAtLeast(0))} · rata-rata " +
                     (if (sport(Ride.type).foot) "${pace(Ride.moving, Ride.km)} /km" else "${if (Ride.moving > 0) (Ride.km * 3_600_000 / Ride.moving).toInt() else 0} km/jam") +
+                    (if (sport(Ride.type) != Sport.Touring) " · naik ${Ride.climb.gain?.toInt() ?: 0} m" else "") +
                     (if (running) if (Ride.gps()) " · GPS OK" else " · mencari GPS" else ""), style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(Modifier.weight(1.2f).height(144.dp), shape = ControlShape, color = scheme.primaryContainer.copy(alpha = .8f)) {
@@ -203,7 +204,8 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
                         if (running) Ride.pause()
                         else if (!c.hasGps()) grant.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
                         else if (!c.getSystemService(LocationManager::class.java).isProviderEnabled(LocationManager.GPS_PROVIDER)) say("Nyalakan GPS dulu")
-                        else { Ride.start(); c.startForegroundService(Intent(c, GpsService::class.java)) }
+                        else if (Ride.state == 0 && Ride.type == 0 && Ride.vehicleId.isEmpty()) Ride.ask = true
+                        else { c.getSharedPreferences("ride", 0).edit().putString("id", Ride.vehicleId).putBoolean("car", Ride.car).apply(); Ride.start(); c.startForegroundService(Intent(c, GpsService::class.java)) }
                     }, shapes = ButtonDefaults.shapesFor(h), modifier = Modifier.weight(1f).height(h)) {
                         Icon(if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(24.dp))
                         Spacer(Modifier.width(8.dp))
@@ -213,7 +215,7 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
                         FilledTonalButton(onClick = {
                             if (running) Ride.pause()
                             val trip = Trip(System.currentTimeMillis(), Ride.km, Ride.seconds(), Ride.top, Ride.pts.toList(),
-                                Ride.type, Ride.moving, Ride.climb.gain, Ride.log.toList())
+                                Ride.type, Ride.moving, Ride.climb.gain, Ride.log.toList(), vehicleId = if (Ride.type == 0) Ride.vehicleId else "")
                             val short = trip.pts.size < 2 || trip.km < 0.05
                             // catatan trip baru dihapus setelah riwayat benar-benar tersimpan
                             if (!short && !finish(trip)) say("Gagal menyimpan, trip masih aman. Coba lagi.")
