@@ -10,9 +10,9 @@ if (!font.exists()) {
 }
 
 android {
-    namespace = "id.touring.app"
+    namespace = "glim.toursport.app"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
-    defaultConfig { applicationId = "id.touring.app"; minSdk = 26; targetSdk = 36; versionCode = 9; versionName = "0.9" }
+    defaultConfig { applicationId = "glim.toursport.app"; minSdk = 26; targetSdk = 36; versionCode = 9; versionName = "0.9" }
     signingConfigs { getByName("debug") { storeFile = file("debug.keystore"); storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android" } }
     buildTypes { getByName("release") { isMinifyEnabled = true; signingConfig = signingConfigs.getByName("debug")
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt")) } }

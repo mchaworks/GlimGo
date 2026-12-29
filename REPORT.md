@@ -1,4 +1,4 @@
-# Glimgo Phase 1.19: final report
+# GlimGo Phase 1.19: final report
 
 **Status: not compiled, not tested.** No Android SDK, Gradle or Kotlin compiler was available. Treat every item below as unverified.
 
