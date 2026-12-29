@@ -156,7 +156,7 @@ private fun share(c: Context, text: String) =
 }
 
 /** Masuk berurutan: naik + memudar, tiap bagian telat 70 ms. */
-@Composable fun Modifier.rise(i: Int): Modifier {
+@Composable fun Modifier.appear(i: Int): Modifier {
     val p = remember { Animatable(0f) }
     LaunchedEffect(Unit) { p.animateTo(1f, tween(460, 80 + i * 70, FastOutSlowInEasing)) }
     return graphicsLayer { alpha = p.value; translationY = (1f - p.value) * 36.dp.toPx() }
@@ -234,7 +234,7 @@ private fun share(c: Context, text: String) =
                     val p = m.measure(k); val up = 52.dp.roundToPx()
                     layout(p.width, p.height - up) { p.place(0, -up) }
                 }.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Surface(Modifier.fillMaxWidth().rise(0), shape = RoundedCornerShape(36.dp), color = s.primaryContainer) {
+                    Surface(Modifier.fillMaxWidth().appear(0), shape = RoundedCornerShape(36.dp), color = s.primaryContainer) {
                         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Surface(shape = CircleShape, color = s.tertiaryContainer) {
                                 Text(title(t, vehicles), Modifier.padding(horizontal = 14.dp, vertical = 5.dp), style = MaterialTheme.typography.labelLargeEmphasized)
@@ -248,7 +248,7 @@ private fun share(c: Context, text: String) =
                             Text(SimpleDateFormat("d MMM yyyy, HH.mm", Locale("id", "ID")).format(Date(t.date)) + if (t.isPublic) " · Publik" else " · Pribadi")
                         }
                     }
-                    Row(Modifier.rise(1), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.appear(1), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Stat(Icons.Rounded.Schedule, clock(t.sec), "", "Durasi", s.secondaryContainer, Modifier.weight(1f))
                         Stat(Icons.Rounded.Speed, if (foot) pace(runMs(t), t.km) else "${average(t)}", if (foot) " /km" else " km/j",
                             if (!foot) "Rata-rata" else if (knownMoving(t) != null) "Pace gerak" else "Pace durasi", s.tertiaryContainer, Modifier.weight(1f))
@@ -256,7 +256,7 @@ private fun share(c: Context, text: String) =
                             if (foot) "" else " km/j", if (foot) "KM tercepat" else "Tertinggi", s.primaryContainer, Modifier.weight(1f))
                     }
                     if (t.imported && (t.routeState == "izin" || t.routeState == "") && t.pts.isEmpty()) RouteButton(t, edit)
-                    Column(Modifier.rise(2), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(Modifier.appear(2), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val still = if (foot) GpsFilter.RUN_STILL else GpsFilter.STILL
                         val series = remember(t.log) { paceSeries(t.log, still) }
                         val paced = series.count { it.second != null } > 1
@@ -307,7 +307,7 @@ private fun share(c: Context, text: String) =
                     Spacer(Modifier.height(8.dp))
                 }
             }
-            Row(Modifier.rise(3).navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.appear(3).navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                     SplitButtonLayout(
                         leadingButton = {

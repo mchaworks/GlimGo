@@ -35,12 +35,11 @@ object ThemeMode { var mode by mutableIntStateOf(0) }
 }
 
 @Composable private fun Group(i: Int, title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.rise(i)) {
+    Column(Modifier.appear(i)) {
         Text(title, Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLargeEmphasized)
         Column(Modifier.clip(RoundedCornerShape(24.dp)), verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
     }
 }
-private fun Modifier.clip(RoundedCornerShape(24.dp)) = this.then(Modifier.clip(RoundedCornerShape(24.dp)))
 
 @Composable fun SettingsScreen(prefs: SharedPreferences, trips: List<Trip>, save: (List<Trip>) -> Boolean, reload: () -> Unit,
     profile: () -> Unit, garage: () -> Unit, close: () -> Unit) {
@@ -66,7 +65,7 @@ private fun Modifier.clip(RoundedCornerShape(24.dp)) = this.then(Modifier.clip(R
         Header("Setelan", "Atur GlimGo sesukamu", back = close)
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val name = prefs.getString("name", "")!!
-            Surface(onClick = profile, modifier = Modifier.fillMaxWidth().rise(0), shape = PanelShape, color = scheme.primaryContainer) {
+            Surface(onClick = profile, modifier = Modifier.fillMaxWidth().appear(0), shape = PanelShape, color = scheme.primaryContainer) {
                 Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Surface(Modifier.size(64.dp), shape = ControlShape, color = scheme.tertiaryContainer) {
                         Box(contentAlignment = Alignment.Center) { Text(name.take(1).uppercase(), style = MaterialTheme.typography.headlineMediumEmphasized) }
