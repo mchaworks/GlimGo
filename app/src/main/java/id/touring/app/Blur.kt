@@ -3,7 +3,6 @@ package id.touring.app
 import android.os.Build
 import android.view.WindowManager
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -35,8 +34,7 @@ fun Modifier.source(b: Backdrop) = onGloballyPositioned { b.origin = it.position
 
 /** Blur asli mulai Android 12; di bawahnya warna hampir pekat. */
 @Composable fun Modifier.glass(b: Backdrop, shape: Shape, tint: Color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = .65f), radius: Dp = 28.dp): Modifier {
-    val edge = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f)
-    if (Build.VERSION.SDK_INT < 31) return clip(shape).background(tint.copy(alpha = .96f)).border(1.dp, edge, shape)
+    if (Build.VERSION.SDK_INT < 31) return clip(shape).background(tint.copy(alpha = .96f))
     val blurred = rememberGraphicsLayer()
     var at by remember { mutableStateOf(Offset.Zero) }
     return onGloballyPositioned { at = it.positionInRoot() }.clip(shape).drawBehind {
@@ -45,7 +43,7 @@ fun Modifier.source(b: Backdrop) = onGloballyPositioned { b.origin = it.position
         blurred.record { translate(b.origin.x - at.x, b.origin.y - at.y) { drawLayer(b.layer) } }
         drawLayer(blurred)
         drawRect(tint)
-    }.border(1.dp, edge, shape)
+    }
 }
 
 /** Memburamkan layar di belakang dialog (Android 12+). Panggil dari dalam isi dialog. */

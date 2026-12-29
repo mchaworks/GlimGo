@@ -47,6 +47,7 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
     var headPx by remember { mutableIntStateOf(0) }
     var footPx by remember { mutableIntStateOf(0) }
     fun say(s: String) = Toast.makeText(c, s, Toast.LENGTH_LONG).show()
+    val grant = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) {}
     LaunchedEffect(Unit) {
         if (c.hasGps()) {
             val lm = c.getSystemService(LocationManager::class.java)
@@ -130,7 +131,7 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
                         if (running) Ride.pause()
-                        else if (!c.hasGps()) say("Izin lokasi belum aktif")
+                        else if (!c.hasGps()) grant.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
                         else if (!c.getSystemService(LocationManager::class.java).isProviderEnabled(LocationManager.GPS_PROVIDER)) say("Nyalakan GPS dulu")
                         else { Ride.start(); c.startForegroundService(Intent(c, GpsService::class.java)) }
                     }, shapes = ButtonDefaults.shapesFor(h), modifier = Modifier.weight(1f).height(h)) {

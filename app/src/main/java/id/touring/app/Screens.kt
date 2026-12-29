@@ -82,7 +82,7 @@ private fun share(c: Context, text: String) =
     val used = if (range > 0) (weekKm / range).toFloat() else 0f
     val hello = when (LocalTime.now().hour) { in 4..10 -> "Pagi"; in 11..14 -> "Siang"; in 15..17 -> "Sore"; else -> "Malam" }
 
-    Page("$hello, ${prefs.getString("name", "")}", prefs.getString("bike", "")!!) {
+    Page(listOf(hello, prefs.getString("name", "")!!).filter { it.isNotBlank() }.joinToString(", "), prefs.getString("bike", "")!!) {
         item {
             val days = (6 downTo 0).map { today.minusDays(it.toLong()) }
             WeekHero(days.map { listOf("Sn", "Sl", "Rb", "Km", "Jm", "Sb", "Mg")[it.dayOfWeek.value - 1] },
@@ -262,7 +262,7 @@ private fun share(c: Context, text: String) =
 
 @Composable fun Garage(prefs: SharedPreferences, trips: List<Trip>, edit: () -> Unit, back: () -> Unit) {
     val c = LocalContext.current
-    val bike = prefs.getString("bike", "")!!
+    val bike = prefs.getString("bike", "")!!.ifBlank { "Motorku" }
     val range = prefs.number("tank") * prefs.number("kmpl")
     val total = trips.sumOf { it.km }
     val rows = listOf(
