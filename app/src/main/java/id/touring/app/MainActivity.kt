@@ -28,6 +28,11 @@ import kotlin.math.roundToInt
 class MainActivity : ComponentActivity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b); enableEdgeToEdge()
+        // minta refresh rate tertinggi (mis. 120 Hz) pada resolusi yang sama
+        @Suppress("DEPRECATION") val screen = windowManager.defaultDisplay
+        val now = screen.mode
+        screen.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+            .maxByOrNull { it.refreshRate }?.let { best -> window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId } }
         Configuration.getInstance().userAgentValue = packageName
         Ride.init(this)
         setContent {

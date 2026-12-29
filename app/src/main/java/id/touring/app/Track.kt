@@ -138,7 +138,8 @@ private fun cumulative(log: List<P>, still: Float): LongArray {
 fun bestRolling(log: List<P>, still: Float = GpsFilter.RUN_STILL): Long? {
     if (log.size < 2) return null
     val cum = cumulative(log, still); val end = log.last().km
-    fun inGap(a: Double, b: Double) = log.zipWithNext().any { (p, q) -> q.km - p.km > 0.1 && p.km < b && q.km > a }
+    val gaps = log.zipWithNext().filter { (p, q) -> q.km - p.km > 0.1 }
+    fun inGap(a: Double, b: Double) = gaps.any { (p, q) -> p.km < b && q.km > a }
     return log.flatMap { listOf(it.km, it.km - 1) }.filter { it >= 0 && it + 1 <= end + 1e-9 }.sorted()
         .mapNotNull { s -> val a = timeAt(log, cum, s); val b = timeAt(log, cum, s + 1); if (a == null || b == null || b <= a) null else s to (b - a).toLong() }
         .sortedBy { it.second }.firstOrNull { !inGap(it.first, it.first + 1) }?.second

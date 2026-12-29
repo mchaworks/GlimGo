@@ -165,9 +165,10 @@ private class Me(private val d: Float) : Overlay() {
 
     BoxWithConstraints(modifier.clipToBounds()) {
         val head = (top / d).dp; val foot = (bottom / d).dp
+        val height = maxHeight
         AndroidView(factory = { map }, modifier = Modifier.fillMaxSize(), update = { it.setMapCenterOffset(0, (top - bottom) / 2) })
         if (controls) Column(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = foot + 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val roomy = maxHeight - head - foot > (if (route.size > 1 || line.size > 1) 280 else 230).dp
+            val roomy = height - head - foot > (if (route.size > 1 || line.size > 1) 280 else 230).dp
             if (angle != 0f) Control(Icons.Rounded.Navigation, "Hadap utara", turn = angle) { map.mapOrientation = 0f; angle = 0f }
             if (route.size > 1 || line.size > 1) Control(Icons.Rounded.ZoomOutMap, "Lihat seluruh rute") { follow = false; frame(route + line) }
             if (roomy) {

@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import java.io.File
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
@@ -28,6 +29,7 @@ import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -221,7 +223,7 @@ private fun share(c: Context, text: String) =
             }
             val series = remember(t.log) { paceSeries(t.log, still) }
             if (t.type == 1) {
-                val laps = splits(t.log)
+                val laps = remember(t.log) { splits(t.log) }
                 val best = remember(t.log) { bestRolling(t.log) }
                 Text("Rolling 1 km terbaik: " + (best?.let { "${mmss(it)} /km" } ?: "data belum cukup"))
                 Chart("Pace per jarak (atas = cepat)", series, true) { "${mmss(it.toLong())} /km" }
@@ -319,40 +321,51 @@ private fun share(c: Context, text: String) =
     Text("$title · ${label(lo)} sampai ${label(hi)}")
     Text(picked?.let { (km, v) -> "Km %.2f: ".format(km) + (v?.let(label) ?: "tidak ada data") } ?: "Ketuk grafik · garis tiap ${mark.toInt()} km",
         style = MaterialTheme.typography.labelMedium)
-    Canvas(Modifier.fillMaxWidth().height(96.dp)
+    Spacer(Modifier.fillMaxWidth().height(96.dp)
         .pointerInput(data) { detectTapGestures { at = it.x / size.width * end } }
-        .pointerInput(data) { detectHorizontalDragGestures { change, _ -> at = change.position.x / size.width * end } }) {
-        var k = mark
-        while (k < end) { val x = (k / end).toFloat() * size.width; drawLine(grid, Offset(x, 0f), Offset(x, size.height)); k += mark }
-        val path = Path(); var gap = true
-        data.forEach { (km, v) ->
-            if (v == null) { gap = true; return@forEach }
-            val f = ((v - lo) / (hi - lo).coerceAtLeast(1.0)).toFloat()
-            val x = (km / end).toFloat() * size.width
-            val y = size.height * if (invert) f else 1 - f
-            if (gap) path.moveTo(x, y) else path.lineTo(x, y)
-            gap = false
-        }
-        drawPath(path, color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
-        picked?.let { val x = (it.first / end).toFloat() * size.width; drawLine(color, Offset(x, 0f), Offset(x, size.height)) }
-    }
+        .pointerInput(data) { detectHorizontalDragGestures { change, _ -> at = change.position.x / size.width * end } }
+        .drawWithCache {
+            // jalur dibuat sekali per data/ukuran, maksimal ~300 titik
+            val path = Path(); var gap = true
+            val every = (data.size / 300).coerceAtLeast(1)
+            data.forEachIndexed { i, (km, v) ->
+                if (v == null) { gap = true; return@forEachIndexed }
+                if (!gap && i % every != 0 && i != data.lastIndex) return@forEachIndexed
+                val f = ((v - lo) / (hi - lo).coerceAtLeast(1.0)).toFloat()
+                val x = (km / end).toFloat() * size.width
+                val y = size.height * if (invert) f else 1 - f
+                if (gap) path.moveTo(x, y) else path.lineTo(x, y)
+                gap = false
+            }
+            val stroke = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
+            onDrawBehind {
+                var k = mark
+                while (k < end) { val x = (k / end).toFloat() * size.width; drawLine(grid, Offset(x, 0f), Offset(x, size.height)); k += mark }
+                drawPath(path, color, style = stroke)
+                at?.let { val x = (it / end).toFloat() * size.width; drawLine(color, Offset(x, 0f), Offset(x, size.height)) }
+            }
+        })
 }
 
 @Composable fun Trace(pts: List<GeoPoint>, modifier: Modifier) {
     val color = MaterialTheme.colorScheme.primary
-    Canvas(modifier) {
-        if (pts.size < 2) return@Canvas
-        val minX = pts.minOf { it.longitude }; val maxY = pts.maxOf { it.latitude }
-        val w = pts.maxOf { it.longitude } - minX; val h = maxY - pts.minOf { it.latitude }
-        val k = minOf(size.width / maxOf(w, 1e-6), size.height / maxOf(h, 1e-6)) * 0.9
+    Spacer(modifier.drawWithCache {
         val path = Path()
-        pts.forEachIndexed { i, p ->
-            val x = ((size.width - w * k) / 2 + (p.longitude - minX) * k).toFloat()
-            val y = ((size.height - h * k) / 2 + (maxY - p.latitude) * k).toFloat()
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        if (pts.size >= 2) {
+            val every = (pts.size / 200).coerceAtLeast(1)
+            val line = pts.filterIndexed { i, _ -> i % every == 0 || i == pts.lastIndex }
+            val minX = line.minOf { it.longitude }; val maxY = line.maxOf { it.latitude }
+            val w = line.maxOf { it.longitude } - minX; val h = maxY - line.minOf { it.latitude }
+            val k = minOf(size.width / maxOf(w, 1e-6), size.height / maxOf(h, 1e-6)) * 0.9
+            line.forEachIndexed { i, p ->
+                val x = ((size.width - w * k) / 2 + (p.longitude - minX) * k).toFloat()
+                val y = ((size.height - h * k) / 2 + (maxY - p.latitude) * k).toFloat()
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
         }
-        drawPath(path, color, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-    }
+        val stroke = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        onDrawBehind { drawPath(path, color, style = stroke) }
+    })
 }
 
 private fun shareGpx(c: Context, t: Trip) = runCatching {

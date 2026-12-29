@@ -72,10 +72,11 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
     }
     val here = Ride.here
     val total = remember(route) { length(route) }
-    val left = if (here == null || route.size < 2) null else length(route.drop(route.indices.minBy { route[it].distanceToAsDouble(here) }))
+    val left = remember(here, route) { if (here == null || route.size < 2) null else length(route.drop(route.indices.minBy { route[it].distanceToAsDouble(here) })) }
+    val trail = remember(Ride.pts.size) { Ride.pts.toList() }
 
     Box(Modifier.fillMaxSize()) {
-        Map(line = Ride.pts.toList(), route = route, here = here, fit = if (Ride.state == 0) route else emptyList(),
+        Map(line = trail, route = route, here = here, fit = if (Ride.state == 0) route else emptyList(),
             modifier = Modifier.fillMaxSize(), controls = true, top = headPx, bottom = footPx, hold = { p -> go { p } })
         Surface(Modifier.onSizeChanged { headPx = it.height }.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth(),
             shape = PanelShape, shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surface.copy(alpha = .95f)) {
