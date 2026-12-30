@@ -14,7 +14,8 @@ import org.json.*
 
 private val KEYS = listOf("name", "bike", "tank", "kmpl", "sports")
 
-@Composable fun DataTools(p: SharedPreferences, debug: Boolean, restored: () -> Unit) {
+/** Hasilnya sepasang aksi: pulihkan, simpan cadangan. */
+@Composable fun rememberBackup(p: SharedPreferences, restored: () -> Unit): Pair<() -> Unit, () -> Unit> {
     val c = LocalContext.current
     fun say(s: String) = Toast.makeText(c, s, Toast.LENGTH_LONG).show()
     val save = rememberLauncherForActivityResult(CreateDocument("application/json")) { uri ->
@@ -28,12 +29,20 @@ private val KEYS = listOf("name", "bike", "tank", "kmpl", "sports")
     val open = rememberLauncherForActivityResult(OpenDocument()) { uri ->
         if (uri != null) say(restore(c, p, uri).onSuccess { restored() }.getOrDefault("File cadangan tidak bisa dipulihkan"))
     }
+    return Pair({ open.launch(arrayOf("application/json", "application/octet-stream")) },
+        { save.launch("GlimGo-cadangan-${System.currentTimeMillis()}.json") })
+}
+
+@Composable fun DataTools(p: SharedPreferences, debug: Boolean, restored: () -> Unit) {
+    val c = LocalContext.current
+    fun say(s: String) = Toast.makeText(c, s, Toast.LENGTH_LONG).show()
+    val (restoreData, backupData) = rememberBackup(p, restored)
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Sudah pernah pakai GlimGo?", style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = { open.launch(arrayOf("application/json", "application/octet-stream")) }, shapes = ButtonDefaults.shapes()) { Text("Pulihkan data") }
-                if (p.contains("name")) OutlinedButton(onClick = { save.launch("GlimGo-cadangan-${System.currentTimeMillis()}.json") }, shapes = ButtonDefaults.shapes()) { Text("Simpan cadangan") }
+                FilledTonalButton(onClick = restoreData, shapes = ButtonDefaults.shapes()) { Text("Pulihkan data") }
+                if (p.contains("name")) OutlinedButton(onClick = backupData, shapes = ButtonDefaults.shapes()) { Text("Simpan cadangan") }
             }
             if (debug) {
                 Text("Mode debug")

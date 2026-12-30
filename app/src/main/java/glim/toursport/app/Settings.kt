@@ -27,7 +27,7 @@ import java.util.zip.ZipOutputStream
 /** Pilihan tema: 0 ikuti sistem, 1 terang, 2 gelap. */
 object ThemeMode { var mode by mutableIntStateOf(0) }
 
-@Composable private fun Line(icon: ImageVector, title: String, sub: String, trailing: @Composable () -> Unit = { Icon(Icons.Rounded.ChevronRight, null) }, click: () -> Unit) {
+@Composable fun SettingLine(icon: ImageVector, title: String, sub: String, trailing: @Composable () -> Unit = { Icon(Icons.Rounded.ChevronRight, null) }, click: () -> Unit) {
     Surface(onClick = click, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         ListItem(headlineContent = { Text(title) }, supportingContent = { Text(sub) }, leadingContent = { Icon(icon, null) }, trailingContent = trailing,
             colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest))
@@ -78,29 +78,31 @@ object ThemeMode { var mode by mutableIntStateOf(0) }
                 }
             }
             Group(1, "Rekaman") {
-                Line(Icons.Rounded.LocationOn, "Izin lokasi", if (c.hasGps()) "Diizinkan" else "Belum diizinkan") { appInfo() }
-                Line(Icons.Rounded.Notifications, "Notifikasi rekaman", "Atur di setelan Android") { appInfo() }
+                SettingLine(Icons.Rounded.LocationOn, "Izin lokasi", if (c.hasGps()) "Diizinkan" else "Belum diizinkan") { appInfo() }
+                SettingLine(Icons.Rounded.Notifications, "Notifikasi rekaman", "Atur di setelan Android") { appInfo() }
                 fun flip() { awake = !awake; prefs.edit().putBoolean("awake", awake).apply() }
-                Line(Icons.Rounded.LightMode, "Layar tetap nyala", "Selama merekam", { Switch(awake, { flip() }) }) { flip() }
+                SettingLine(Icons.Rounded.LightMode, "Layar tetap nyala", "Selama merekam", { Switch(awake, { flip() }) }) { flip() }
             }
             Group(2, "Kendaraan & olahraga") {
-                Line(Icons.Rounded.Garage, "Garasi", "Motor, mobil, konsumsi BBM", click = garage)
-                Line(Icons.Rounded.DirectionsRun, "Olahraga favorit", "Ubah lewat profil", click = profile)
+                SettingLine(Icons.Rounded.Garage, "Garasi", "Motor, mobil, konsumsi BBM", click = garage)
+                SettingLine(Icons.Rounded.DirectionsRun, "Olahraga favorit", "Ubah lewat profil", click = profile)
             }
             Group(3, "Tema") {
                 Segments(listOf("Sistem", "Terang", "Gelap"), ThemeMode.mode, Modifier.fillMaxWidth()) { ThemeMode.mode = it; prefs.edit().putInt("theme", it).apply() }
             }
             Group(4, "Sinkronisasi & data") {
-                HealthSync(trips, save)
-                WatchGuide(0, 1)
-                DataTools(prefs, false, reload)
-                Line(Icons.Rounded.Download, "Ekspor semua GPX", "Satu file zip") { if (trips.isEmpty()) say("Belum ada trip") else export.launch("GlimGo-GPX.zip") }
-                Line(Icons.Rounded.Delete, "Hapus semua riwayat", "Selalu minta konfirmasi") { confirm = true }
+                HealthSync(trips, save, flat = true)
+                WatchGuide(flat = true)
+                val (restoreData, backupData) = rememberBackup(prefs, reload)
+                SettingLine(Icons.Rounded.Restore, "Pulihkan data", "Dari file cadangan GlimGo", click = restoreData)
+                SettingLine(Icons.Rounded.Backup, "Simpan cadangan", "Profil, kendaraan, dan riwayat", click = backupData)
+                SettingLine(Icons.Rounded.Download, "Ekspor semua GPX", "Satu file zip") { if (trips.isEmpty()) say("Belum ada trip") else export.launch("GlimGo-GPX.zip") }
+                SettingLine(Icons.Rounded.Delete, "Hapus semua riwayat", "Selalu minta konfirmasi") { confirm = true }
             }
             Group(5, "Tentang") {
-                Line(Icons.Rounded.Help, "Panduan", "Ulangi pengenalan app") { prefs.edit().putBoolean("intro", false).apply(); say("Intro muncul saat app dibuka ulang") }
-                Line(Icons.Rounded.SystemUpdate, "Pembaruan", "Versi $version") { update = true }
-                Line(Icons.Rounded.Map, "Lisensi peta", "OpenFreeMap, OpenStreetMap") { go(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.openstreetmap.org/copyright"))) }
+                SettingLine(Icons.Rounded.Help, "Panduan", "Ulangi pengenalan app") { prefs.edit().putBoolean("intro", false).apply(); say("Intro muncul saat app dibuka ulang") }
+                SettingLine(Icons.Rounded.SystemUpdate, "Pembaruan", "Versi $version") { update = true }
+                SettingLine(Icons.Rounded.Map, "Lisensi peta", "OpenFreeMap, OpenStreetMap") { go(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.openstreetmap.org/copyright"))) }
             }
         }
     }

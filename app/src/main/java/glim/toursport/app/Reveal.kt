@@ -56,7 +56,7 @@ fun Modifier.reveal(from: () -> Rect?, progress: () -> Float, start: Color, end:
     val card = from()
     if (card == null) alpha = p
     else {
-        alpha = (p / .2f).coerceIn(0f, 1f)
+        alpha = (p / .08f).coerceIn(0f, 1f) // pudar singkat saja, supaya daftar di belakang tidak tembus
         if (p < 1f) {
             val bounds = lerp(card, Rect(0f, 0f, size.width, size.height), p)
             val corner = CornerRadius(32.dp.toPx() * (1f - p))

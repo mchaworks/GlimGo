@@ -61,12 +61,12 @@ import org.osmdroid.util.GeoPoint
 import java.text.DateFormat
 import java.util.Date
 
-private fun date(t: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(t))
+private fun date(t: Long) = SimpleDateFormat("d MMM yyyy, HH.mm", Locale("id", "ID")).format(Date(t))
 private fun average(t: Trip) = (if (t.moving > 0) t.moving else t.sec * 1000).let { if (it > 0) (t.km * 3_600_000 / it).toInt() else 0 }
 private fun share(c: Context, text: String) =
     c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
 
-/** Animasi masuk halaman; blur hanya saat app baru dibuka. */
+/** Animasi masuk halaman: naik sambil memudar. */
 @Composable private fun Modifier.pageEnter(intro: Boolean): Modifier {
     val enter = remember { androidx.compose.animation.core.Animatable(if (intro) 0f else 1f) }
     val boot = remember { !Splash.ready }
@@ -74,10 +74,7 @@ private fun share(c: Context, text: String) =
         kotlinx.coroutines.withTimeoutOrNull(1000) { while (!Splash.ready) kotlinx.coroutines.delay(16) }
         enter.animateTo(1f, androidx.compose.animation.core.tween(if (boot) 620 else 520, if (boot) 240 else 120, androidx.compose.animation.core.FastOutSlowInEasing))
     }
-    return graphicsLayer { alpha = enter.value; translationY = (1 - enter.value) * 40.dp.toPx()
-        val soft = (1 - enter.value) * 14.dp.toPx()
-        renderEffect = if (boot && android.os.Build.VERSION.SDK_INT >= 31 && soft > .5f) androidx.compose.ui.graphics.BlurEffect(soft, soft) else null
-    }
+    return graphicsLayer { alpha = enter.value; translationY = (1 - enter.value) * 40.dp.toPx() }
 }
 
 /** Halaman satu layar tanpa gulir. Hanya kalau layarnya pendek sekali (mis. lanskap) baru bisa digulir. */
@@ -117,7 +114,9 @@ private fun share(c: Context, text: String) =
     val week = remember(trips, today) { trips.filter { day(it) > today.minusDays(7) && day(it) <= today } }
     val hello = when (LocalTime.now().hour) { in 4..10 -> "Pagi"; in 11..14 -> "Siang"; in 15..17 -> "Sore"; else -> "Malam" }
 
-    FixedPage(listOf(hello, prefs.getString("name", "")!!).filter { it.isNotBlank() }.joinToString(", "), trips.maxByOrNull { it.date }?.let { "Terakhir: ${title(it, vehicles)}, ${"%.1f".format(it.km)} km" } ?: "Siap bergerak?", action = {
+    val name = prefs.getString("name", "")!!
+    val last = trips.maxByOrNull { it.date }?.let { "${title(it, vehicles)} ${"%.1f".format(it.km)} km" } ?: "Siap bergerak?"
+    FixedPage(name.ifBlank { hello }, if (name.isBlank()) last else "$hello · $last", action = {
         FilledIconButton(onClick = settings, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(56.dp),
             colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 contentColor = MaterialTheme.colorScheme.onSurface)) { Icon(Icons.Rounded.Settings, "Setelan") }
@@ -373,7 +372,7 @@ private fun share(c: Context, text: String) =
             from = if (alive) at.rect(at.cards[shown]) else null
             fromIcon = if (alive) at.rect(at.icons[shown]) else null
             toIcon = at.rect(at.hero)
-            open.animateTo(0f, androidx.compose.animation.core.tween(420, easing = Expand))
+            open.animateTo(0f, androidx.compose.animation.core.tween(360, easing = Smooth)) // Expand melambat di ujung, kartu jadi menggantung
             shown = ""
         }
     }
@@ -432,18 +431,19 @@ private fun share(c: Context, text: String) =
             item {
                 Column(Modifier.padding(top = 12.dp)) {
                     Button(onClick = { put(v.copy(filledAt = System.currentTimeMillis())) }, modifier = Modifier.fillMaxWidth()) { Text("Tangki baru diisi penuh") }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { form = v }) { Text("Ubah") }
-                        TextButton(enabled = v.id != main, onClick = {
+                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val tight = PaddingValues(horizontal = 8.dp)
+                        FilledTonalButton(onClick = { form = v }, modifier = Modifier.weight(1f), shapes = ButtonDefaults.shapes(), contentPadding = tight) { Text("Ubah", maxLines = 1) }
+                        if (v.id != main) FilledTonalButton(onClick = {
                             Vehicles.setDefault(c, v.id); main = v.id
                             if (Ride.state == 0) { Ride.vehicleId = v.id; Ride.car = v.car }
-                        }) { Text("Jadikan utama") }
-                        TextButton(enabled = Ride.state == 0 || Ride.vehicleId != v.id, onClick = {
+                        }, modifier = Modifier.weight(1.4f), shapes = ButtonDefaults.shapes(), contentPadding = tight) { Text("Jadikan utama", maxLines = 1) }
+                        OutlinedButton(enabled = Ride.state == 0 || Ride.vehicleId != v.id, onClick = {
                             confirm = "Hapus ${v.name}? Riwayat tetap disimpan." to {
                                 put(v.copy(deleted = true)); main = Vehicles.default(c)?.id; sel = ""
                                 if (Ride.vehicleId == v.id) Ride.vehicleId = ""
                             }
-                        }) { Text("Hapus") }
+                        }, modifier = Modifier.weight(1f), shapes = ButtonDefaults.shapes(), contentPadding = tight) { Text("Hapus", maxLines = 1) }
                     }
                     val loose = trips.count { it.type == 0 && it.vehicleId.isEmpty() }
                     if (loose > 0) OutlinedButton(onClick = {
@@ -454,7 +454,25 @@ private fun share(c: Context, text: String) =
                     }) { Text("Kaitkan $loose trip lama") }
                 }
             }
-            items(own.size) { i -> ListItem(headlineContent = { Text("%.1f km".format(own[i].km)) }, supportingContent = { Text("${date(own[i].date)} · ${clock(own[i].sec)}") }) }
+            if (own.isNotEmpty()) item {
+                Text("Riwayat trip", Modifier.padding(start = 8.dp, top = 16.dp, bottom = 8.dp), color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelLargeEmphasized)
+            }
+            items(own.size) { i ->
+                val top = if (i == 0) 24.dp else 6.dp; val low = if (i == own.lastIndex) 24.dp else 6.dp
+                Surface(Modifier.fillMaxWidth().padding(bottom = 4.dp), shape = RoundedCornerShape(top, top, low, low),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Icon(Icons.Rounded.Route, null, tint = MaterialTheme.colorScheme.primary)
+                        Column {
+                            Text("%.1f km".format(own[i].km), style = MaterialTheme.typography.titleMediumEmphasized)
+                            Text("${date(own[i].date)} · ${clock(own[i].sec)}", style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
         }
     }
     }

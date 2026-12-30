@@ -57,9 +57,10 @@ private val finish = listOf(
     "Tekan Sinkron sekarang. Belum muncul? Sinkronkan jam dulu, lalu ulangi.",
 )
 
-@Composable fun WatchGuide(index: Int = 0, count: Int = 1) {
+@Composable fun WatchGuide(index: Int = 0, count: Int = 1, flat: Boolean = false) {
     var open by rememberSaveable { mutableStateOf(false) }
-    SegmentedListItem(onClick = { open = true }, shapes = ListItemDefaults.segmentedShapes(index, count),
+    if (flat) SettingLine(Icons.Rounded.Watch, "Impor dari jam tangan", "Garmin, Xiaomi, Samsung, dan lainnya") { open = true }
+    else SegmentedListItem(onClick = { open = true }, shapes = ListItemDefaults.segmentedShapes(index, count),
         leadingContent = { Icon(Icons.Rounded.Watch, null) },
         supportingContent = { Text("Garmin, Xiaomi, Samsung, dan lainnya") },
     ) { Text("Impor dari jam tangan", style = MaterialTheme.typography.titleMedium) }

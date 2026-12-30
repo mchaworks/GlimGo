@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         labels.forEachIndexed { i, n ->
             ToggleButton(checked = selected == i, onCheckedChange = { pick(i) }, modifier = Modifier.weight(1f),
+                colors = ToggleButtonDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
                 shapes = when (i) {
                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                     labels.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
