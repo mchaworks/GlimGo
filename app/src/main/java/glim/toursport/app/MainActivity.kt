@@ -114,9 +114,9 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
                     if (trip == null && t == 3) HistoryPage(trips) { open = it }
                     else if (trip == null) Feed(prefs, trips, { open = it }, { tab = 1 }, { settings = true }) {
                         Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-                            HealthSync(trips) { next ->
+                            HealthSync(trips, { next ->
                                 Store.save(c, next).also { ok -> if (ok) trips = next }
-                            }
+                            })
                             WatchGuide(1, 2)
                         }
                     }
