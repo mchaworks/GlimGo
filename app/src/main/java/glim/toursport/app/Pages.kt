@@ -37,21 +37,20 @@ fun at(t: Trip) = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault())
                 Text(value, style = if (compact) MaterialTheme.typography.displaySmallEmphasized else MaterialTheme.typography.displayMediumEmphasized, maxLines = 1)
                 Text(note, style = MaterialTheme.typography.bodyMedium)
             }
-            FunShape(if (compact) 64.dp else 88.dp) { Icon(icon, null, Modifier.size(if (compact) 32.dp else 40.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+            FunShape(if (compact) 64.dp else 88.dp, fill = MaterialTheme.colorScheme.primary) { Icon(icon, null, Modifier.size(if (compact) 32.dp else 40.dp), tint = MaterialTheme.colorScheme.onPrimary) }
         }
     }
 
 /** Kotak angka berpasangan, warna bergantian. */
 @Composable fun Tiles(items: List<Triple<ImageVector, String, String>>, compact: Boolean = false) {
     val s = MaterialTheme.colorScheme
-    val colors = listOf(s.primaryContainer, s.tertiaryContainer, s.secondaryContainer, s.surfaceContainerHighest)
     Column(Modifier.padding(top = if (compact) 0.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items.chunked(2).forEachIndexed { row, pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEachIndexed { i, (icon, value, label) ->
-                    Surface(Modifier.weight(1f), shape = ControlShape, color = colors[(row * 2 + i) % 4]) {
-                        if (compact) Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Icon(icon, null)
+                    Surface(Modifier.weight(1f), shape = PanelShape, color = s.surfaceContainerHigh) {
+                        if (compact) Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ShapeIcon(CircleShape, 36, s.primaryContainer) { Icon(icon, null, Modifier.size(20.dp), tint = s.onPrimaryContainer) }
                             Column {
                                 Text(value, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1)
                                 Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
@@ -141,7 +140,6 @@ fun at(t: Trip) = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault())
     val s = remember(trips, days) { stats(trips, now, days) }
     val months = (5 downTo 0).map { YearMonth.now().minusMonths(it.toLong()) }
     val perMonth = months.map { m -> trips.filter { YearMonth.from(at(it)) == m }.sumOf { it.km } }
-    val peak = perMonth.max().coerceAtLeast(1.0)
     fun time(ms: Long?) = ms?.let { "${mmss(it)} /km" } ?: "--"
     val cards = remember(shown, vehicles) { categories(shown, vehicles) }
     val pages = 1 + cards.size + if (shown.isNotEmpty()) 1 else 0
@@ -155,28 +153,19 @@ fun at(t: Trip) = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault())
         // sisa layar: grafik dan rincian, digeser ke samping
         val pager = rememberPagerState { pages }
         HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), pageSpacing = 8.dp) { page ->
-            Surface(Modifier.fillMaxSize(), shape = PanelShape,
-                color = if (page == 0) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.secondaryContainer) {
-                if (page == 0) Column(Modifier.padding(20.dp)) {
-                    Text("6 bulan terakhir (km)", style = MaterialTheme.typography.titleMedium)
-                    Row(Modifier.fillMaxWidth().weight(1f).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        months.forEachIndexed { i, m ->
-                            Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("%.0f".format(perMonth[i]), style = MaterialTheme.typography.labelSmall)
-                                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-                                    Box(Modifier.fillMaxWidth().fillMaxHeight((.1 + .9 * perMonth[i] / peak).toFloat()).clip(CircleShape)
-                                        .background(if (i == 5) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
-                                }
-                                Text(m.format(DateTimeFormatter.ofPattern("MMM", indo)), style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                    }
-                } else cards.getOrNull(page - 1)?.let { CategoryCard(it) } ?: SpreadCard(shown, vehicles)
+            Surface(Modifier.fillMaxSize().graphicsLayer {
+                val off = kotlin.math.abs(pager.currentPage - page + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+                scaleX = 1f - .08f * off; scaleY = scaleX; alpha = 1f - .4f * off
+            }, shape = PanelShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                if (page == 0) MonthsCard(months.map { it.format(DateTimeFormatter.ofPattern("MMM", indo)) }, perMonth)
+                else cards.getOrNull(page - 1)?.let { CategoryCard(it) } ?: SpreadCard(shown, vehicles)
             }
         }
         if (pages > 1) Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             repeat(pages) { i ->
-                Box(Modifier.size(if (pager.currentPage == i) 16.dp else 6.dp, 6.dp).clip(CircleShape)
+                val wide by androidx.compose.animation.core.animateDpAsState(if (pager.currentPage == i) 20.dp else 6.dp, label = "dot")
+                Box(Modifier.size(wide.coerceAtLeast(0.dp), 6.dp).clip(CircleShape)
                     .background(if (pager.currentPage == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
             }
         }
@@ -184,22 +173,22 @@ fun at(t: Trip) = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault())
 }
 
 /** Kartu kendaraan di Garasi, lengkap dengan sisa jarak tangki. */
-@Composable fun VehicleCard(v: Vehicle, trips: List<Trip>, main: Boolean, card: Modifier, icon: Modifier, click: () -> Unit) {
+@Composable fun VehicleCard(v: Vehicle, trips: List<Trip>, main: Boolean, click: () -> Unit) {
     val own = trips.filter { it.type == 0 && it.vehicleId == v.id }
     val full = v.tank * v.kmpl
     val left = remaining(v, trips)
-    Surface(onClick = click, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).then(card), shape = PanelShape,
+    Surface(onClick = click, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).morph("card-${v.id}", panel = true), shape = PanelShape,
         color = if (v.car) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.tertiaryContainer) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Box(icon) { ShapeIcon(MaterialShapes.Cookie9Sided.toShape(), 64, MaterialTheme.colorScheme.surface) {
+                Box(Modifier.morph("icon-${v.id}")) { ShapeIcon(MaterialShapes.Cookie9Sided.toShape(), 64, MaterialTheme.colorScheme.surface) {
                     Icon(if (v.car) Icons.Rounded.DirectionsCar else Icons.Rounded.TwoWheeler, null, Modifier.size(32.dp)) } }
                 Column(Modifier.weight(1f)) {
-                    Text(v.name, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1)
+                    Text(v.name, Modifier.morph("name-${v.id}"), style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1)
                     Text((if (v.car) "Mobil" else "Motor") + if (main) " · utama" else "")
                 }
             }
-            Text("%.1f km".format(own.sumOf { it.km }), style = MaterialTheme.typography.displaySmallEmphasized)
+            Text("%.1f km".format(own.sumOf { it.km }), Modifier.morph("km-${v.id}"), style = MaterialTheme.typography.displaySmallEmphasized)
             Text("${own.size} trip" + (left?.let { " · sisa sekitar %.0f km".format(it) } ?: ""))
             val week = own.filter { it.date >= since(7, System.currentTimeMillis()) }.sumOf { it.km }
             if (week > 0) fuelText(week, v)?.let { Text("Perkiraan BBM 7 hari: $it") }

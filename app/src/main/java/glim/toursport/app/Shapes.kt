@@ -1,5 +1,7 @@
 package glim.toursport.app
 
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.*
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -22,6 +24,20 @@ val LocalVisibility = compositionLocalOf<AnimatedVisibilityScope?> { null }
     val scope = LocalShared.current ?: return this
     if (visibility == null) return this
     return with(scope) { this@shared.sharedBounds(rememberSharedContentState(key), visibility) }
+}
+
+private val Morphing = BoundsTransform { _, _ -> spring(dampingRatio = .86f, stiffness = 360f, visibilityThreshold = Rect.VisibilityThreshold) }
+
+/** Morph dengan pegas halus. [panel] diukur ulang mengikuti bingkai, jadi isinya tidak gepeng. */
+@Composable fun Modifier.morph(key: String, panel: Boolean = false): Modifier {
+    val scope = LocalShared.current ?: return this
+    val visibility = LocalVisibility.current ?: return this
+    return with(scope) {
+        val state = rememberSharedContentState(key)
+        if (panel) this@morph.sharedBounds(state, visibility, boundsTransform = Morphing,
+            resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds, clipInOverlayDuringTransition = OverlayClip(PanelShape))
+        else this@morph.sharedBounds(state, visibility, boundsTransform = Morphing)
+    }
 }
 
 /** Gerak setup: pelan di awal dan akhir, tanpa membal. */

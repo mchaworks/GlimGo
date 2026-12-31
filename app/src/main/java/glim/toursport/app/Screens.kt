@@ -1,5 +1,13 @@
 package glim.toursport.app
 
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.AnimatedVisibility
@@ -355,30 +363,12 @@ private fun share(c: Context, text: String) =
     var main by remember { mutableStateOf(Vehicles.default(c)?.id) }
     fun put(v: Vehicle) { Vehicles.put(c, v); list = Vehicles.load(c) }
     androidx.activity.compose.BackHandler(sel.isNotEmpty()) { sel = "" }
-    // daftar tetap tergambar di belakang (posisi gulir aman); halaman detail tumbuh dari kartunya di atas daftar
-    var shown by remember { mutableStateOf(sel) } // kendaraan yang halamannya masih tergambar
-    val open = remember { androidx.compose.animation.core.Animatable(if (sel.isEmpty()) 0f else 1f) }
-    val at = remember { Spots() }
-    var from by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-    var fromIcon by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-    var toIcon by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-    val flying by remember { derivedStateOf { shown.isNotEmpty() && fromIcon != null && toIcon != null && open.value < 1f } }
-    LaunchedEffect(sel) {
-        if (sel.isNotEmpty()) {
-            shown = sel
-            open.animateTo(1f, androidx.compose.animation.core.tween(500, easing = Expand))
-        } else if (shown.isNotEmpty()) {
-            val alive = list.any { it.id == shown && !it.deleted } // yang dihapus cukup memudar
-            from = if (alive) at.rect(at.cards[shown]) else null
-            fromIcon = if (alive) at.rect(at.icons[shown]) else null
-            toIcon = at.rect(at.hero)
-            open.animateTo(0f, androidx.compose.animation.core.tween(360, easing = Smooth)) // Expand melambat di ujung, kartu jadi menggantung
-            shown = ""
-        }
-    }
+    var visited by remember { mutableStateOf(false) } // animasi masuk halaman daftar cukup sekali
+    LaunchedEffect(sel) { if (sel.isNotEmpty()) visited = true }
+    val pages = androidx.compose.runtime.saveable.rememberSaveableStateHolder() // posisi gulir tetap
 
     @Composable fun Content(v: Vehicle?) {
-    Page(v?.name ?: "Garasi", v?.let { if (it.car) "Mobil" else "Motor" } ?: "Motor dan mobilmu", if (v == null) null else ({ sel = "" }), v == null) {
+    Page("Garasi", v?.let { if (it.car) "Detail mobil" else "Detail motor" } ?: "Motor dan mobilmu", if (v == null) null else ({ sel = "" }), v == null && !visited) {
         if (v == null) {
             val active = list.filter { !it.deleted }
             if (active.isEmpty()) item {
@@ -401,15 +391,7 @@ private fun share(c: Context, text: String) =
             } else {
                 items(active.size, key = { active[it].id }) { i ->
                     val x = active[i]
-                    VehicleCard(x, trips, x.id == main,
-                        Modifier.onGloballyPositioned { at.cards[x.id] = it },
-                        Modifier.onGloballyPositioned { at.icons[x.id] = it }.graphicsLayer { alpha = if (flying && shown == x.id) 0f else 1f },
-                    ) {
-                        if (shown.isEmpty()) {
-                            from = at.rect(at.cards[x.id]); fromIcon = at.rect(at.icons[x.id]); toIcon = null
-                            sel = x.id
-                        }
-                    }
+                    VehicleCard(x, trips, x.id == main) { sel = x.id }
                 }
                 item { Button(onClick = { form = Vehicle("v${System.currentTimeMillis()}", false, "") }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text("Tambah kendaraan") } }
                 item { TextButton(onClick = edit) { Text("Ubah profil") } }
@@ -418,18 +400,16 @@ private fun share(c: Context, text: String) =
             val own = trips.filter { it.type == 0 && it.vehicleId == v.id }.sortedByDescending { it.date }
             val km = own.sumOf { it.km }
             item {
-                VehicleHero(v, "%.1f km".format(km), "${own.size} trip · ${clock(own.sumOf { it.sec })}",
-                    Modifier.onGloballyPositioned { at.hero = it; if (sel.isNotEmpty()) toIcon = at.rect(it) }
-                        .graphicsLayer { alpha = if (flying) 0f else 1f })
+                VehicleHero(v, "%.1f km".format(km), "${own.size} trip · ${clock(own.sumOf { it.sec })}")
             }
             item {
-                Tiles(listOfNotNull(Triple(Icons.Rounded.Route, "%.1f km".format(if (own.isEmpty()) 0.0 else km / own.size), "Rata-rata per trip"),
+                Box(Modifier.riseIn(90)) { Tiles(listOfNotNull(Triple(Icons.Rounded.Route, "%.1f km".format(if (own.isEmpty()) 0.0 else km / own.size), "Rata-rata per trip"),
                     fuelText(km, v)?.let { Triple(Icons.Rounded.LocalGasStation, it, "BBM terpakai") },
                     (v.tank * v.kmpl).takeIf { it > 0 }?.let { Triple(Icons.Rounded.Straighten, "%.0f km".format(it), "Tangki penuh") },
-                    remaining(v, trips)?.let { Triple(Icons.Rounded.Speed, "%.0f km".format(it), "Perkiraan sisa") }))
+                    remaining(v, trips)?.let { Triple(Icons.Rounded.Speed, "%.0f km".format(it), "Perkiraan sisa") })) }
             }
             item {
-                Column(Modifier.padding(top = 12.dp)) {
+                Column(Modifier.riseIn(150).padding(top = 12.dp)) {
                     Button(onClick = { put(v.copy(filledAt = System.currentTimeMillis())) }, modifier = Modifier.fillMaxWidth()) { Text("Tangki baru diisi penuh") }
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val tight = PaddingValues(horizontal = 8.dp)
@@ -455,12 +435,12 @@ private fun share(c: Context, text: String) =
                 }
             }
             if (own.isNotEmpty()) item {
-                Text("Riwayat trip", Modifier.padding(start = 8.dp, top = 16.dp, bottom = 8.dp), color = MaterialTheme.colorScheme.primary,
+                Text("Riwayat trip", Modifier.riseIn(210).padding(start = 8.dp, top = 16.dp, bottom = 8.dp), color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.labelLargeEmphasized)
             }
             items(own.size) { i ->
                 val top = if (i == 0) 24.dp else 6.dp; val low = if (i == own.lastIndex) 24.dp else 6.dp
-                Surface(Modifier.fillMaxWidth().padding(bottom = 4.dp), shape = RoundedCornerShape(top, top, low, low),
+                Surface(Modifier.riseIn(210).fillMaxWidth().padding(bottom = 4.dp), shape = RoundedCornerShape(top, top, low, low),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -477,19 +457,13 @@ private fun share(c: Context, text: String) =
     }
     }
 
-    Box(Modifier.fillMaxSize().onGloballyPositioned { at.root = it }) {
-        Box(if (sel.isNotEmpty()) Modifier.clearAndSetSemantics {} else Modifier) { Content(null) }
-        list.find { it.id == shown }?.let { v ->
-            val scheme = MaterialTheme.colorScheme
-            Box(Modifier.fillMaxSize().reveal({ from }, { open.value },
-                if (v.car) scheme.secondaryContainer else scheme.tertiaryContainer, scheme.surfaceContainer)) {
-                // isi baru muncul setelah bingkai mulai membesar, dan hilang duluan saat menutup
-                Box(Modifier.graphicsLayer { alpha = ((open.value - .3f) / .7f).coerceIn(0f, 1f) }) {
-                    key(v.id) { Content(v) }
+    SharedTransitionLayout(Modifier.fillMaxSize()) {
+        AnimatedContent(sel, transitionSpec = { fadeIn(tween(240, 90)) togetherWith fadeOut(tween(150)) }, label = "garasi") { id ->
+            pages.SaveableStateProvider(id) {
+                CompositionLocalProvider(LocalShared provides this@SharedTransitionLayout, LocalVisibility provides this@AnimatedContent) {
+                    Content(list.find { it.id == id })
                 }
             }
-            val a = fromIcon; val b = toIcon
-            if (flying && a != null && b != null) FlyingIcon(v.car, a, b) { open.value }
         }
     }
     form?.let { VehicleForm(it, trips.none { t -> t.vehicleId == it.id }, { form = null }) { new -> put(new); main = Vehicles.default(c)?.id; form = null } }
@@ -500,17 +474,29 @@ private fun share(c: Context, text: String) =
     }
 }
 
-/** Bagian atas detail kendaraan; [icon] menandai tempat mendarat ikon dari kartu. */
-@Composable private fun VehicleHero(v: Vehicle, total: String, note: String, icon: Modifier) {
+/** Isi di bawah kepala detail naik sambil muncul, menyusul morph kartunya. */
+@Composable private fun Modifier.riseIn(delay: Int): Modifier {
+    val scope = LocalVisibility.current ?: return this
+    return with(scope) {
+        this@riseIn.animateEnterExit(
+            enter = slideInVertically(tween(450, delay, androidx.compose.animation.core.FastOutSlowInEasing)) { it / 3 + 80 } + fadeIn(tween(300, delay)),
+            exit = slideOutVertically(tween(150)) { 60 } + fadeOut(tween(120)))
+    }
+}
+
+/** Kepala detail: susunannya sama dengan kartu di daftar, supaya morph-nya mulus. */
+@Composable private fun VehicleHero(v: Vehicle, total: String, note: String) {
     val scheme = MaterialTheme.colorScheme
-    Surface(Modifier.fillMaxWidth().padding(bottom = 12.dp), shape = PanelShape, color = if (v.car) scheme.secondaryContainer else scheme.tertiaryContainer) {
-        Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(icon.size(112.dp), contentAlignment = Alignment.Center) {
-                val cookie = MaterialShapes.Cookie9Sided.toShape()
-                Box(Modifier.matchParentSize().graphicsLayer { rotationZ = 90f }.background(scheme.surface, cookie))
-                Icon(if (v.car) Icons.Rounded.DirectionsCar else Icons.Rounded.TwoWheeler, null, Modifier.size(56.dp), tint = scheme.onSurface)
+    Surface(Modifier.fillMaxWidth().padding(bottom = 12.dp).morph("card-${v.id}", panel = true), shape = PanelShape,
+        color = if (v.car) scheme.secondaryContainer else scheme.tertiaryContainer) {
+        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.morph("icon-${v.id}")) {
+                ShapeIcon(MaterialShapes.Cookie9Sided.toShape(), 88, scheme.surface) {
+                    Icon(if (v.car) Icons.Rounded.DirectionsCar else Icons.Rounded.TwoWheeler, null, Modifier.size(44.dp))
+                }
             }
-            Text(total, style = MaterialTheme.typography.displayMediumEmphasized)
+            Text(v.name, Modifier.morph("name-${v.id}"), style = MaterialTheme.typography.headlineMediumEmphasized, maxLines = 1)
+            Text(total, Modifier.morph("km-${v.id}"), style = MaterialTheme.typography.displayMediumEmphasized)
             Text(note)
         }
     }

@@ -1,5 +1,5 @@
-Popup otomatis kalau ada versi baru
-Popup "Yang baru" muncul sehabis update
-Statistik: grafik jarak per hari untuk tiap jenis aktivitas
-Statistik: sebaran aktivitas jadi grafik donat
-Statistik: perkiraan BBM untuk motor dan mobil
+Kartu statistik baru yang lebih cantik dan beranimasi
+Ketuk batang grafik untuk melihat bulan atau harinya
+Lihat naik turunnya jarak dibanding bulan sebelumnya
+Ketuk donat aktivitas untuk melihat porsi tiap jenis
+Geser antar kartu terasa lebih halus
