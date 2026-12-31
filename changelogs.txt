@@ -1,5 +1,8 @@
-Kartu statistik baru yang lebih cantik dan beranimasi
+Speedometer bundar baru di layar Gas
 Ketuk batang grafik untuk melihat bulan atau harinya
 Lihat naik turunnya jarak dibanding bulan sebelumnya
-Ketuk donat aktivitas untuk melihat porsi tiap jenis
+Ketuk keterangan donat untuk lihat porsi tiap jenis
+Layar Gas makin cantik dengan ikon dan animasi baru
+Kartu statistik baru yang lebih cantik dan beranimasi
 Geser antar kartu terasa lebih halus
+Judul halaman dan kartu ringkasan tampil lebih segar

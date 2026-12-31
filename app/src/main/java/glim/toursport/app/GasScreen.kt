@@ -1,5 +1,20 @@
 package glim.toursport.app
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import kotlin.math.cos
+import kotlin.math.sin
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
@@ -126,7 +141,8 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
             Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextField(query, { query = it }, Modifier.weight(1f), singleLine = true,
                     placeholder = { Text("Telusuri di sini") },
-                    leadingIcon = { Icon(Icons.Rounded.Place, null, tint = scheme.primary) },
+                    leadingIcon = { Box(Modifier.size(36.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(scheme.primaryContainer), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Place, null, Modifier.size(20.dp), tint = scheme.onPrimaryContainer) } },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { search() }),
                     colors = TextFieldDefaults.colors(
@@ -141,8 +157,9 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
         if (found == null) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (dest.isNotEmpty()) ElevatedAssistChip(onClick = { maps(dest) }, label = { Text("Navigasi di Google Maps") },
                 leadingIcon = { Icon(Icons.Rounded.Navigation, null, Modifier.size(18.dp)) }, shape = CircleShape)
-            listOf("SPBU", "Rumah makan", "Bengkel", "Masjid").forEach {
-                ElevatedAssistChip(onClick = { picked = ""; query = it }, label = { Text(it) }, shape = CircleShape)
+            listOf("SPBU" to Icons.Rounded.LocalGasStation, "Rumah makan" to Icons.Rounded.Restaurant, "Bengkel" to Icons.Rounded.Build, "Masjid" to Icons.Rounded.Mosque).forEachIndexed { i, (name, icon) ->
+                ElevatedAssistChip(onClick = { picked = ""; query = name }, label = { Text(name) }, shape = CircleShape, modifier = Modifier.pop(i).height(40.dp),
+                    leadingIcon = { Icon(icon, null, Modifier.size(18.dp), tint = scheme.primary) })
             }
         }
         else Surface(Modifier.padding(horizontal = 12.dp).fillMaxWidth().heightIn(max = 320.dp), shape = PanelShape, color = scheme.surfaceContainerHigh) {
@@ -170,7 +187,6 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
             shape = PanelShape, color = Color.Transparent, contentColor = scheme.onSurface) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val secs = remember(tick, Ride.state) { Ride.seconds() }
-                val speed by animateFloatAsState((Ride.speed / 140f).coerceIn(0f, 1f), label = "speed")
                 if (Ride.state == 0) SportPicker(Ride.type) {
                     Ride.type = it
                     // jenis olahraga ganti: hitung ulang rute yang sudah ada
@@ -190,18 +206,13 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
                 }
                 if (running && !Ride.gps()) Text("Mencari GPS…", Modifier.padding(horizontal = 4.dp), color = scheme.error, style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(Modifier.weight(1.2f).height(128.dp), shape = ControlShape, color = scheme.primaryContainer) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                            Text(if (!sport(Ride.type).foot) "${Ride.speed}" else if (Ride.mps >= GpsFilter.RUN_STILL) pace((1_000_000 / Ride.mps).toLong(), 1.0) else "--:--", style = MaterialTheme.typography.displayLargeEmphasized, maxLines = 1)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (sport(Ride.type).foot) "min/km · ${Ride.speed} km/jam" else "km/jam", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                            }
-                            LinearProgressIndicator(progress = { speed }, modifier = Modifier.fillMaxWidth())
-                        }
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Stat("%.2f km".format(Ride.km), "Jarak")
-                        Stat(clock(secs), "Waktu")
+                    val foot = sport(Ride.type).foot
+                    Gauge(Ride.speed / if (foot) 25f else if (sport(Ride.type) == Sport.Sepeda) 60f else 140f,
+                        if (!foot) "${Ride.speed}" else if (Ride.mps >= GpsFilter.RUN_STILL) pace((1_000_000 / Ride.mps).toLong(), 1.0) else "--:--",
+                        if (foot) "min/km\n${Ride.speed} km/jam" else "km/jam", Modifier.weight(1.1f).height(136.dp).pop(0))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Stat("%.2f km".format(Ride.km), "Jarak", Icons.Rounded.Straighten, RoundedCornerShape(32.dp, 32.dp, 12.dp, 12.dp), Modifier.pop(1))
+                        Stat(clock(secs), "Waktu", Icons.Rounded.Timer, RoundedCornerShape(12.dp, 12.dp, 32.dp, 32.dp), Modifier.pop(2))
                     }
                 }
                 if (left != null && total > 0) Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically,
@@ -209,7 +220,10 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
                     Text("Sisa %.1f km".format(left), style = MaterialTheme.typography.titleSmall)
                     LinearProgressIndicator(progress = { (1 - left / total).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.weight(1f))
                 }
-                val h = 56.dp
+                val h = 64.dp
+                val action by animateColorAsState(if (running) scheme.tertiary else scheme.primary, label = "action")
+                val spin = remember { Animatable(0f) }
+                LaunchedEffect(running) { if (running) spin.animateTo(spin.value + 360f, infiniteRepeatable(tween(6000, easing = LinearEasing))) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
                         if (running) Ride.pause()
@@ -217,8 +231,12 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
                         else if (!c.getSystemService(LocationManager::class.java).isProviderEnabled(LocationManager.GPS_PROVIDER)) say("Nyalakan GPS dulu")
                         else if (Ride.state == 0 && Ride.type == 0 && Ride.vehicleId.isEmpty()) Ride.ask = true
                         else { c.getSharedPreferences("ride", 0).edit().putString("id", Ride.vehicleId).putBoolean("car", Ride.car).apply(); Ride.start(); c.startForegroundService(Intent(c, GpsService::class.java)) }
-                    }, shapes = ButtonDefaults.shapesFor(h), modifier = Modifier.weight(1f).height(h)) {
-                        Icon(if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(24.dp))
+                    }, shapes = ButtonDefaults.shapesFor(h), modifier = Modifier.weight(1f).height(h),
+                        colors = ButtonDefaults.buttonColors(containerColor = action, contentColor = if (running) scheme.onTertiary else scheme.onPrimary)) {
+                        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                            Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = spin.value }.clip(MaterialShapes.Cookie9Sided.toShape()).background(LocalContentColor.current))
+                            Icon(if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(24.dp), tint = action)
+                        }
                         Spacer(Modifier.width(8.dp))
                         Text(if (running) "Jeda" else if (Ride.state == 2) "Lanjut" else "Mulai", style = MaterialTheme.typography.titleLargeEmphasized)
                     }
@@ -244,10 +262,44 @@ private fun length(pts: List<GeoPoint>) = pts.zipWithNext { a, b -> a.distanceTo
     }
 }
 
-@Composable private fun Stat(value: String, label: String) =
-    Surface(Modifier.fillMaxWidth().height(60.dp), shape = ControlShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-        Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.Center) {
-            Text(value, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1)
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+/** Muncul membal, bergiliran. */
+@Composable private fun Modifier.pop(i: Int): Modifier {
+    val p = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { delay(i * 60L); p.animateTo(1f, spring(.55f, 300f)) }
+    return graphicsLayer { scaleX = .7f + .3f * p.value; scaleY = scaleX; alpha = p.value.coerceIn(0f, 1f) }
+}
+
+/** Speedometer busur 270 derajat. */
+@Composable private fun Gauge(fraction: Float, value: String, unit: String, modifier: Modifier) {
+    val s = MaterialTheme.colorScheme
+    val f by animateFloatAsState(fraction.coerceIn(0f, 1f), spring(.6f, 120f), label = "gauge")
+    Surface(modifier, shape = RoundedCornerShape(32.dp), color = s.primaryContainer) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize().padding(12.dp)) {
+                val w = 10.dp.toPx(); val d = size.minDimension - w
+                val corner = Offset((size.width - d) / 2, (size.height - d) / 2)
+                fun arc(color: Color, sweep: Float) = drawArc(color, 135f, sweep, false, corner, Size(d, d), style = Stroke(w, cap = StrokeCap.Round))
+                arc(s.onPrimaryContainer.copy(alpha = .15f), 270f)
+                val q = f.coerceIn(0f, 1f)
+                arc(s.primary, (270f * q).coerceAtLeast(.1f))
+                val a = Math.toRadians(135.0 + 270.0 * q)
+                drawCircle(s.primary, w * .8f, center + Offset(cos(a).toFloat(), sin(a).toFloat()) * (d / 2))
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(value, style = if (value.length > 3) MaterialTheme.typography.headlineMediumEmphasized else MaterialTheme.typography.displayMediumEmphasized, maxLines = 1)
+                Text(unit, style = MaterialTheme.typography.labelMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+    }
+}
+
+@Composable private fun Stat(value: String, label: String, icon: ImageVector, shape: Shape, modifier: Modifier) =
+    Surface(modifier.fillMaxWidth().height(66.dp), shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+        Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ShapeIcon(MaterialShapes.Cookie9Sided.toShape(), 36, MaterialTheme.colorScheme.secondaryContainer) { Icon(icon, null, Modifier.size(20.dp)) }
+            Column {
+                Text(value, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1)
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }

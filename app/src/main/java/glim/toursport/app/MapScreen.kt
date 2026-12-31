@@ -1,5 +1,6 @@
 package glim.toursport.app
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color as Tint
 import android.annotation.SuppressLint
@@ -190,8 +191,10 @@ private class Me(private val d: Float) : Overlay() {
             if (angle != 0f) Control(backdrop, Icons.Rounded.Navigation, "Hadap utara", turn = angle) { map.mapOrientation = 0f; angle = 0f }
             if (route.size > 1 || line.size > 1) Control(backdrop, Icons.Rounded.ZoomOutMap, "Lihat seluruh rute") { follow = false; frame(route + line) }
             if (roomy) {
-                Control(backdrop, Icons.Rounded.Add, "Perbesar") { map.controller.zoomIn() }
-                Control(backdrop, Icons.Rounded.Remove, "Perkecil") { map.controller.zoomOut() }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Control(backdrop, Icons.Rounded.Add, "Perbesar", shape = RoundedCornerShape(24.dp, 24.dp, 6.dp, 6.dp)) { map.controller.zoomIn() }
+                    Control(backdrop, Icons.Rounded.Remove, "Perkecil", shape = RoundedCornerShape(6.dp, 6.dp, 24.dp, 24.dp)) { map.controller.zoomOut() }
+                }
             }
             Control(backdrop, Icons.Rounded.MyLocation, "Posisiku", active = follow) { follow = true; here?.let { map.controller.animateTo(it) } }
         }
@@ -202,8 +205,8 @@ private class Me(private val d: Float) : Overlay() {
     }
 }
 
-@Composable private fun Control(back: Backdrop, icon: ImageVector, label: String, turn: Float = 0f, active: Boolean = false, onClick: () -> Unit) =
-    Surface(onClick = onClick, modifier = Modifier.size(48.dp).glass(back, CircleShape), shape = CircleShape,
+@Composable private fun Control(back: Backdrop, icon: ImageVector, label: String, turn: Float = 0f, active: Boolean = false, shape: androidx.compose.ui.graphics.Shape = CircleShape, onClick: () -> Unit) =
+    Surface(onClick = onClick, modifier = Modifier.size(48.dp).glass(back, shape), shape = shape,
         color = if (active) MaterialTheme.colorScheme.primaryContainer else Tint.Transparent,
         contentColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) {
         Box(contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(22.dp).rotate(turn)) }

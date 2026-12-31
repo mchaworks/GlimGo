@@ -1,5 +1,9 @@
 package glim.toursport.app
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -28,14 +32,17 @@ val Sport.icon get() = when (this) {
 /** Header ala Pengaturan: tombol bulat lalu judul. */
 @Composable fun Header(title: String, subtitle: String?, modifier: Modifier = Modifier, back: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null) =
     Row(modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        if (back == null) Logo(36.dp)
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (back == null) Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().clip(MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.secondaryContainer))
+            Logo(36.dp)
+        }
         else FilledIconButton(onClick = back, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(56.dp),
             colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 contentColor = MaterialTheme.colorScheme.onSurface)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Kembali") }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineSmallEmphasized, maxLines = if (action != null) 2 else 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.headlineMediumEmphasized, maxLines = if (action != null) 2 else 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         }
         action?.invoke()
     }

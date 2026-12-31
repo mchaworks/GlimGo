@@ -1,5 +1,6 @@
 package glim.toursport.app
 
+import androidx.compose.material3.LoadingIndicator
 import android.content.Intent
 import android.location.Location
 import android.location.LocationListener
@@ -60,7 +61,8 @@ import androidx.compose.ui.unit.dp
     Surface(onClick = { if (!allowed || !on) c.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
         modifier = modifier, shape = CircleShape, color = s.surfaceContainerHigh) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(10.dp).graphicsLayer { alpha = if (searching || lost) pulse else 1f }.background(dot, CircleShape))
+            if (searching) LoadingIndicator(Modifier.size(24.dp), color = dot)
+            else Box(Modifier.size(10.dp).graphicsLayer { alpha = if (searching || lost) pulse else 1f }.background(dot, CircleShape))
             Text(text, style = MaterialTheme.typography.labelLarge)
         }
     }

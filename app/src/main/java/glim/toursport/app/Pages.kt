@@ -1,5 +1,7 @@
 package glim.toursport.app
 
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -31,6 +33,13 @@ fun at(t: Trip) = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault())
 /** Kartu besar di atas halaman: satu angka utama. */
 @Composable fun Banner(label: String, value: String, note: String, icon: ImageVector, color: Color, compact: Boolean = false) =
     Surface(Modifier.fillMaxWidth(), shape = PanelShape, color = color) {
+        val spin by rememberInfiniteTransition(label = "banner").animateFloat(0f, 360f, infiniteRepeatable(tween(24000, easing = LinearEasing)), label = "spin")
+        Box {
+            // hiasan bentuk besar yang berputar pelan di pojok
+            Box(Modifier.matchParentSize()) {
+                Box(Modifier.align(Alignment.TopEnd).offset(36.dp, (-44).dp).requiredSize(160.dp).graphicsLayer { rotationZ = spin }
+                    .clip(MaterialShapes.Clover4Leaf.toShape()).background(MaterialTheme.colorScheme.primary.copy(alpha = .12f)))
+            }
         Row(Modifier.padding(if (compact) 16.dp else 24.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.titleMedium)
@@ -39,18 +48,27 @@ fun at(t: Trip) = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault())
             }
             FunShape(if (compact) 64.dp else 88.dp, fill = MaterialTheme.colorScheme.primary) { Icon(icon, null, Modifier.size(if (compact) 32.dp else 40.dp), tint = MaterialTheme.colorScheme.onPrimary) }
         }
+        }
     }
 
 /** Kotak angka berpasangan, warna bergantian. */
 @Composable fun Tiles(items: List<Triple<ImageVector, String, String>>, compact: Boolean = false) {
     val s = MaterialTheme.colorScheme
-    Column(Modifier.padding(top = if (compact) 0.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.padding(top = if (compact) 0.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items.chunked(2).forEachIndexed { row, pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 pair.forEachIndexed { i, (icon, value, label) ->
-                    Surface(Modifier.weight(1f), shape = PanelShape, color = s.surfaceContainerHigh) {
+                    val n = row * 2 + i
+                    val pop = remember { Animatable(0f) }
+                    LaunchedEffect(Unit) { kotlinx.coroutines.delay(n * 60L); pop.animateTo(1f, spring(.55f, 300f)) }
+                    val top = row == 0; val end = row == (items.size - 1) / 2
+                    val left = i == 0; val right = i == pair.lastIndex
+                    fun r(outer: Boolean) = if (outer) 32.dp else 10.dp
+                    val tone = listOf(s.primaryContainer, s.secondaryContainer, s.tertiaryContainer)[n % 3]
+                    Surface(Modifier.weight(1f).graphicsLayer { scaleX = .8f + .2f * pop.value; scaleY = scaleX; alpha = pop.value.coerceIn(0f, 1f) },
+                        shape = RoundedCornerShape(r(top && left), r(top && right), r(end && right), r(end && left)), color = tone) {
                         if (compact) Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ShapeIcon(CircleShape, 36, s.primaryContainer) { Icon(icon, null, Modifier.size(20.dp), tint = s.onPrimaryContainer) }
+                            ShapeIcon(MaterialShapes.Cookie9Sided.toShape(), 36, s.surface) { Icon(icon, null, Modifier.size(20.dp), tint = s.primary) }
                             Column {
                                 Text(value, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1)
                                 Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
