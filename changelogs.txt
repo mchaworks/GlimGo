@@ -1,8 +1,4 @@
 Speedometer bundar baru di layar Gas
-Ketuk batang grafik untuk melihat bulan atau harinya
-Lihat naik turunnya jarak dibanding bulan sebelumnya
-Ketuk keterangan donat untuk lihat porsi tiap jenis
 Layar Gas makin cantik dengan ikon dan animasi baru
-Kartu statistik baru yang lebih cantik dan beranimasi
-Geser antar kartu terasa lebih halus
-Judul halaman dan kartu ringkasan tampil lebih segar
+Judul, ringkasan, dan Setelan tampil lebih segar
+Ikon di lembar pembaruan tidak lagi terpotong

@@ -90,7 +90,7 @@ private fun whatsNew(c: Context, prefs: SharedPreferences, version: String): Lis
     ModalBottomSheet(onDismissRequest = close, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Box(Modifier.appear(0)) { FunShape(96.dp) { Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) } }
+            Box(Modifier.appear(0).size(128.dp), contentAlignment = Alignment.Center) { FunShape(96.dp) { Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) } }
             Column(Modifier.appear(1), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Sudah diperbarui", style = MaterialTheme.typography.headlineSmallEmphasized)
                 Text("GlimGo v$version", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -193,18 +193,16 @@ private fun whatsNew(c: Context, prefs: SharedPreferences, version: String): Lis
             LaunchedEffect(step) { morphs++; pop.animateTo(1f, spring(.35f, Spring.StiffnessMediumLow), initialVelocity = -3f) }
             val loop = rememberInfiniteTransition(label = "loop")
             val bob by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bob")
-            Box(Modifier.graphicsLayer { rotationZ = spin.value; scaleX = pop.value; scaleY = pop.value }) {
-                FunShape(96.dp, turns = morphs, fill = if (fail) scheme.errorContainer else scheme.primaryContainer) {
-                    Box(Modifier.graphicsLayer { rotationZ = -spin.value; translationY = if (step == Phase.Load) (bob * 8f - 4f).dp.toPx() else 0f }) {
-                        AnimatedContent(step, transitionSpec = {
-                            (scaleIn(spring(.45f, Spring.StiffnessMedium), initialScale = .3f) + fadeIn()) togetherWith (scaleOut(targetScale = .3f) + fadeOut())
-                        }, label = "icon") { s ->
-                            Icon(when (s) {
-                                Phase.Check -> Icons.Rounded.Refresh; Phase.Found, Phase.Load -> Icons.Rounded.Download
-                                Phase.Latest, Phase.Ready -> Icons.Rounded.Check; Phase.Fail -> Icons.Rounded.PriorityHigh
-                            }, null, Modifier.size(44.dp), tint = if (s == Phase.Fail) scheme.onErrorContainer else scheme.onPrimaryContainer)
-                        }
-                    }
+            // ruang 128 dp supaya bentuk yang berputar dan membal tidak terpotong; ikon diam di atasnya
+            Box(Modifier.size(128.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.graphicsLayer { rotationZ = spin.value; scaleX = pop.value; scaleY = pop.value }) {
+                    FunShape(96.dp, turns = morphs, fill = if (fail) scheme.errorContainer else scheme.primaryContainer) {}
+                }
+                AnimatedContent(step, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "icon") { s ->
+                    Icon(when (s) {
+                        Phase.Check -> Icons.Rounded.Refresh; Phase.Found, Phase.Load -> Icons.Rounded.Download
+                        Phase.Latest, Phase.Ready -> Icons.Rounded.Check; Phase.Fail -> Icons.Rounded.PriorityHigh
+                    }, null, Modifier.size(44.dp), tint = if (s == Phase.Fail) scheme.onErrorContainer else scheme.onPrimaryContainer)
                 }
             }
             AnimatedContent(step, Modifier.fillMaxWidth(), transitionSpec = { replaceSpec() }, label = "update") { s ->

@@ -33,13 +33,6 @@ fun at(t: Trip) = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault())
 /** Kartu besar di atas halaman: satu angka utama. */
 @Composable fun Banner(label: String, value: String, note: String, icon: ImageVector, color: Color, compact: Boolean = false) =
     Surface(Modifier.fillMaxWidth(), shape = PanelShape, color = color) {
-        val spin by rememberInfiniteTransition(label = "banner").animateFloat(0f, 360f, infiniteRepeatable(tween(24000, easing = LinearEasing)), label = "spin")
-        Box {
-            // hiasan bentuk besar yang berputar pelan di pojok
-            Box(Modifier.matchParentSize()) {
-                Box(Modifier.align(Alignment.TopEnd).offset(36.dp, (-44).dp).requiredSize(160.dp).graphicsLayer { rotationZ = spin }
-                    .clip(MaterialShapes.Clover4Leaf.toShape()).background(MaterialTheme.colorScheme.primary.copy(alpha = .12f)))
-            }
         Row(Modifier.padding(if (compact) 16.dp else 24.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.titleMedium)
@@ -47,7 +40,6 @@ fun at(t: Trip) = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault())
                 Text(note, style = MaterialTheme.typography.bodyMedium)
             }
             FunShape(if (compact) 64.dp else 88.dp, fill = MaterialTheme.colorScheme.primary) { Icon(icon, null, Modifier.size(if (compact) 32.dp else 40.dp), tint = MaterialTheme.colorScheme.onPrimary) }
-        }
         }
     }
 
