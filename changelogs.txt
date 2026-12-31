@@ -1,0 +1,5 @@
+Tampilan pembaruan baru dengan animasi
+Unduhan pembaruan bisa dibatalkan
+Versi lama, versi baru, dan ukuran file kelihatan
+Catatan perubahan tampil per poin
+Pesan gagal cek dan gagal unduh sekarang dibedakan

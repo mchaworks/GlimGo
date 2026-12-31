@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.dp
     }
 
 /** Bentuk yang berputar dan morph saat diketuk. */
-@Composable fun FunShape(size: Dp, turns: Int = 0, content: @Composable () -> Unit) {
+@Composable fun FunShape(size: Dp, turns: Int = 0, fill: Color = Color.Unspecified, content: @Composable () -> Unit) {
     var taps by rememberSaveable { mutableIntStateOf(0) }
     val n = turns + taps
     val turn by animateFloatAsState(n * 135f, MaterialTheme.motionScheme.slowSpatialSpec(), label = "turn")
@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.dp
     val t = remember(n) { Animatable(0f) }
     val spec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
     LaunchedEffect(n) { t.animateTo(1f, spec) }
-    val color = MaterialTheme.colorScheme.primaryContainer
+    val color = if (fill == Color.Unspecified) MaterialTheme.colorScheme.primaryContainer else fill
     val path = remember { Path() }
     Box(Modifier.size(size).clickable(interactionSource = null, indication = null) { taps++ }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize().graphicsLayer { rotationZ = turn }) {

@@ -21,5 +21,10 @@ jobs:
           VER=$(cat version.txt)
           gh release view "$VER" >/dev/null 2>&1 && { echo "$VER sudah dirilis"; exit 0; }
           cp app/build/outputs/apk/release/*.apk "GlimGo-$VER.apk"
-          git log -1 --pretty=%s > notes.txt
+          OLD=$(gh release view --json body -q .body 2>/dev/null | tr -d '\r' || true)
+          if [ -s changelogs.txt ] && [ "$(tr -d '\r' < changelogs.txt)" != "$OLD" ]; then
+            cp changelogs.txt notes.txt
+          else
+            git log -1 --pretty=%s > notes.txt
+          fi
           gh release create "$VER" "GlimGo-$VER.apk" --title "GlimGo $VER" --notes-file notes.txt --target "$GITHUB_SHA"

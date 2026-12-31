@@ -5,15 +5,28 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -23,10 +36,12 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.math.ceil
 
-private class Release(val tag: String, val notes: String, val apk: String)
+private class Release(val tag: String, val notes: String, val apk: String, val size: Long)
 private enum class Phase { Check, Latest, Found, Load, Ready, Fail }
 
+private fun mb(bytes: Float) = "%.1f".format(bytes / 1048576f)
 private fun number(v: String) = v.removePrefix("v").split(".").let { p -> (0..2).fold(0) { n, i -> n * 100 + (p.getOrNull(i)?.toIntOrNull() ?: 0) } }
 private fun connect(url: String) = (URL(url).openConnection() as HttpURLConnection).apply { connectTimeout = 15000; readTimeout = 30000; setRequestProperty("User-Agent", "GlimGo") }
 
@@ -37,8 +52,11 @@ private fun latest(repo: String): Release? {
     val o = JSONObject(h.inputStream.bufferedReader().use { it.readText() })
     val a = o.getJSONArray("assets")
     val apk = (0 until a.length()).map { a.getJSONObject(it) }.first { it.getString("name").endsWith(".apk") }
-    return Release(o.getString("tag_name"), o.optString("body"), apk.getString("browser_download_url"))
+    return Release(o.getString("tag_name"), o.optString("body"), apk.getString("browser_download_url"), apk.optLong("size"))
 }
+
+@Composable private fun VersionChip(text: String, color: androidx.compose.ui.graphics.Color) =
+    Surface(shape = CircleShape, color = color) { Text(text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge) }
 
 @Composable fun UpdateSheet(version: String, close: () -> Unit) {
     val c = LocalContext.current
@@ -46,33 +64,42 @@ private fun latest(repo: String): Release? {
     var step by remember { mutableStateOf(Phase.Check) }
     var found by remember { mutableStateOf<Release?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
-    var error by remember { mutableStateOf("") }
+    var job by remember { mutableStateOf<Job?>(null) }
+    var downloadFailed by remember { mutableStateOf(false) }
     val file = remember { File(c.cacheDir, "apk").apply { mkdirs() }.resolve("GlimGo.apk") }
-    fun check() = scope.launch {
-        step = Phase.Check
-        val repo = c.packageManager.getApplicationInfo(c.packageName, PackageManager.GET_META_DATA).metaData?.getString("repo").orEmpty()
-        runCatching { withContext(Dispatchers.IO) { latest(repo) } }
-            .onSuccess { found = it; step = if (it != null && number(it.tag) > number(version)) Phase.Found else Phase.Latest }
-            .onFailure { error = "Tidak bisa mengecek. Periksa internet; repo harus publik."; step = Phase.Fail }
+    fun check() {
+        job?.cancel()
+        job = scope.launch {
+            step = Phase.Check; downloadFailed = false
+            val repo = c.packageManager.getApplicationInfo(c.packageName, PackageManager.GET_META_DATA).metaData?.getString("repo").orEmpty()
+            runCatching { withContext(Dispatchers.IO) { latest(repo) } }
+                .onSuccess { found = it; step = if (it != null && number(it.tag) > number(version)) Phase.Found else Phase.Latest }
+                .onFailure { if (isActive) step = Phase.Fail }
+        }
     }
-    fun download() = scope.launch {
-        step = Phase.Load; progress = 0f
-        runCatching {
-            withContext(Dispatchers.IO) {
-                val h = connect(found!!.apk)
-                val total = h.contentLengthLong
-                h.inputStream.use { input -> file.outputStream().use { out ->
-                    val buf = ByteArray(65536); var done = 0L
-                    while (true) {
-                        ensureActive()
-                        val n = input.read(buf); if (n < 0) break
-                        out.write(buf, 0, n); done += n
-                        if (total > 0) progress = done.toFloat() / total
-                    }
-                    require(total <= 0 || done == total)
-                } }
-            }
-        }.onSuccess { step = Phase.Ready }.onFailure { error = "Unduhan gagal, coba lagi."; step = Phase.Fail }
+    fun download() {
+        val release = found ?: return
+        job?.cancel()
+        job = scope.launch {
+            step = Phase.Load; progress = 0f; downloadFailed = false
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val h = connect(release.apk)
+                    val total = h.contentLengthLong
+                    h.inputStream.use { input -> file.outputStream().use { out ->
+                        val buf = ByteArray(65536); var done = 0L
+                        while (true) {
+                            val n = input.read(buf)
+                            ensureActive() // setelah baca, supaya unduhan yang dibatalkan tidak menulis lagi
+                            if (n < 0) break
+                            out.write(buf, 0, n); done += n
+                            if (total > 0) progress = done.toFloat() / total
+                        }
+                        require(total <= 0 || done == total)
+                    } }
+                }
+            }.onSuccess { step = Phase.Ready }.onFailure { if (isActive) { downloadFailed = true; step = Phase.Fail } }
+        }
     }
     fun install() {
         if (!c.packageManager.canRequestPackageInstalls()) {
@@ -83,28 +110,100 @@ private fun latest(repo: String): Release? {
         c.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
     LaunchedEffect(Unit) { check() }
-    ModalBottomSheet(onDismissRequest = close) {
-        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            val spin by rememberInfiniteTransition(label = "spin").animateFloat(0f, 360f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "turn")
+
+    val scheme = MaterialTheme.colorScheme
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    fun dismiss() { scope.launch { sheet.hide() }.invokeOnCompletion { close() } } // turun dulu, baru dilepas
+    ModalBottomSheet(onDismissRequest = close, sheetState = sheet,
+        containerColor = scheme.surfaceContainerLow) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             val busy = step == Phase.Check || step == Phase.Load
-            Box(Modifier.graphicsLayer { rotationZ = if (busy) spin else 0f }) {
-                FunShape(104.dp) { Icon(if (step == Phase.Latest || step == Phase.Ready) Icons.Rounded.Check else Icons.Rounded.SystemUpdate, null,
-                    Modifier.size(44.dp).graphicsLayer { rotationZ = if (busy) -spin else 0f }) }
+            val fail = step == Phase.Fail
+            // putaran berhenti mulus ke posisi tegak, tidak melompat
+            val spin = remember { Animatable(0f) }
+            LaunchedEffect(busy) {
+                if (busy) while (true) spin.animateTo(spin.value + 360f, tween(2400, easing = LinearEasing))
+                else spin.animateTo(ceil(spin.value / 360f) * 360f, spring(.8f, Spring.StiffnessLow))
             }
-            AnimatedContent(step, transitionSpec = { replaceSpec() }, label = "update") { s ->
-                Column(Modifier.fillMaxWidth().blurReplace(this), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(when (s) {
-                        Phase.Check -> "Mengecek…"; Phase.Latest -> "Sudah versi terbaru"; Phase.Found -> "${found?.tag} tersedia"
-                        Phase.Load -> "Mengunduh…"; Phase.Ready -> "Siap dipasang"; Phase.Fail -> "Gagal"
-                    }, style = MaterialTheme.typography.headlineSmallEmphasized)
-                    Text(when (s) {
-                        Phase.Found -> found?.notes.orEmpty(); Phase.Fail -> error; Phase.Load -> "${(progress * 100).toInt()}%"
-                        Phase.Ready -> "Android akan minta konfirmasi"; else -> "Terpasang: v$version"
-                    }, textAlign = TextAlign.Center)
-                    if (s == Phase.Load) LinearWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                    val action = when (s) { Phase.Found -> "Unduh"; Phase.Ready -> "Pasang sekarang"; Phase.Fail -> "Coba lagi"; else -> null }
-                    if (action != null) Button(onClick = { when (s) { Phase.Found -> download(); Phase.Ready -> install(); else -> check() } },
-                        shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(56.dp)) { Text(action) }
+            // tiap ganti tahap: bentuk morph dan membal
+            var morphs by remember { mutableIntStateOf(0) }
+            val pop = remember { Animatable(1f) }
+            LaunchedEffect(step) { morphs++; pop.animateTo(1f, spring(.35f, Spring.StiffnessMediumLow), initialVelocity = -3f) }
+            val loop = rememberInfiniteTransition(label = "loop")
+            val bob by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bob")
+            Box(Modifier.graphicsLayer { rotationZ = spin.value; scaleX = pop.value; scaleY = pop.value }) {
+                FunShape(96.dp, turns = morphs, fill = if (fail) scheme.errorContainer else scheme.primaryContainer) {
+                    Box(Modifier.graphicsLayer { rotationZ = -spin.value; translationY = if (step == Phase.Load) (bob * 8f - 4f).dp.toPx() else 0f }) {
+                        AnimatedContent(step, transitionSpec = {
+                            (scaleIn(spring(.45f, Spring.StiffnessMedium), initialScale = .3f) + fadeIn()) togetherWith (scaleOut(targetScale = .3f) + fadeOut())
+                        }, label = "icon") { s ->
+                            Icon(when (s) {
+                                Phase.Check -> Icons.Rounded.Refresh; Phase.Found, Phase.Load -> Icons.Rounded.Download
+                                Phase.Latest, Phase.Ready -> Icons.Rounded.Check; Phase.Fail -> Icons.Rounded.PriorityHigh
+                            }, null, Modifier.size(44.dp), tint = if (s == Phase.Fail) scheme.onErrorContainer else scheme.onPrimaryContainer)
+                        }
+                    }
+                }
+            }
+            AnimatedContent(step, Modifier.fillMaxWidth(), transitionSpec = { replaceSpec() }, label = "update") { s ->
+                Column(Modifier.fillMaxWidth().blurReplace(this, text = false), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(when (s) {
+                            Phase.Check -> "Mengecek…"; Phase.Latest -> "Sudah terbaru"; Phase.Found -> "Ada versi baru"
+                            Phase.Load -> "Mengunduh"; Phase.Ready -> "Siap dipasang"
+                            Phase.Fail -> if (downloadFailed) "Unduhan gagal" else "Tidak bisa mengecek"
+                        }, style = MaterialTheme.typography.headlineSmallEmphasized, textAlign = TextAlign.Center)
+                        Text(when (s) {
+                            Phase.Check -> "Lagi tanya ke GitHub"
+                            Phase.Found -> found?.size?.takeIf { it > 0 }?.let { "${mb(it.toFloat())} MB" } ?: "Siap diunduh"
+                            Phase.Load -> "Jangan tutup lembar ini"
+                            Phase.Ready -> "Android akan minta konfirmasi"
+                            Phase.Latest -> "Terpasang v$version"
+                            Phase.Fail -> if (downloadFailed) "Periksa internet, lalu coba lagi" else "Periksa internet. Repo juga harus publik"
+                        }, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                    }
+                    if (s == Phase.Found || s == Phase.Load || s == Phase.Ready)
+                        Row(Modifier.appear(0), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            VersionChip("v$version", scheme.surfaceContainerHighest)
+                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, "ke", Modifier.graphicsLayer { translationX = (bob * 4f - 2f).dp.toPx() }, tint = scheme.primary)
+                            VersionChip(found?.tag.orEmpty(), scheme.primaryContainer)
+                        }
+                    if (s == Phase.Found) Column(Modifier.appear(1).fillMaxWidth().heightIn(max = 200.dp).clip(PanelShape).background(scheme.surfaceContainerLowest)
+                        .verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Text("Yang baru", style = MaterialTheme.typography.labelLargeEmphasized, color = scheme.primary)
+                        val lines = found?.notes.orEmpty().lines().map { it.trim().trimStart('-', '*', '•', '#', ' ') }.filter { it.isNotBlank() }
+                        lines.ifEmpty { listOf("Tidak ada catatan rilis.") }.forEachIndexed { n, line ->
+                            Row(Modifier.appear(2 + n.coerceAtMost(4)), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Box(Modifier.padding(top = 5.dp).size(10.dp).clip(RoundedCornerShape(4.dp)).background(scheme.primary))
+                                Text(line)
+                            }
+                        }
+                    }
+                    if (s == Phase.Load) Surface(Modifier.appear(1).fillMaxWidth(), shape = PanelShape, color = scheme.surfaceContainerLowest) {
+                        val smooth by animateFloatAsState(progress, tween(300, easing = FastOutSlowInEasing), label = "progress")
+                        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                                Text("${(smooth * 100).toInt()}%", style = MaterialTheme.typography.displayMediumEmphasized)
+                                val size = found?.size ?: 0L
+                                if (size > 0) Text("${mb(smooth * size)} / ${mb(size.toFloat())} MB", color = scheme.onSurfaceVariant)
+                            }
+                            LinearWavyProgressIndicator(progress = { smooth }, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                    Column(Modifier.appear(3), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val action = when (s) {
+                            Phase.Found -> "Unduh sekarang"; Phase.Ready -> "Pasang sekarang"; Phase.Latest -> "Cek lagi"
+                            Phase.Fail -> "Coba lagi"; else -> null
+                        }
+                        if (action != null) Button(onClick = {
+                                when { s == Phase.Found -> download(); s == Phase.Ready -> install(); s == Phase.Fail && downloadFailed -> download(); else -> check() }
+                            }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(60.dp)) { Text(action) }
+                        TextButton(onClick = { if (s == Phase.Load) { job?.cancel(); step = Phase.Found } else dismiss() },
+                            shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                            Text(when (s) { Phase.Load -> "Batalkan"; Phase.Found, Phase.Ready -> "Nanti saja"; else -> "Tutup" })
+                        }
+                    }
                 }
             }
         }
