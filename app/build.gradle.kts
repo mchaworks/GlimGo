@@ -9,6 +9,10 @@ if (!font.exists()) {
     temp.copyTo(font)
 }
 
+// changelogs.txt ikut ke APK untuk popup "Yang baru" setelah update
+val log = rootProject.file("changelogs.txt")
+if (log.exists()) log.copyTo(file("src/main/assets/changelogs.txt"), overwrite = true)
+
 // versi diisi gopush.sh
 val ver = rootProject.file("version.txt").readText().trim().removePrefix("v")
 val part = ver.split(".").map { it.toInt() }

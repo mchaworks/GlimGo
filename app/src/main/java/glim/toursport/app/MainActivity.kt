@@ -160,5 +160,6 @@ fun SharedPreferences.number(key: String) = getString(key, "0")!!.toDoubleOrNull
                 { trips = Vehicles.migrateTrips(c, prefs, Store.load(c)) }, { settings = false; edit() },
                 { settings = false; tab = 2 }) { settings = false }
         }
+        UpdatePopups(prefs, Ride.state != 0)
     }
 }

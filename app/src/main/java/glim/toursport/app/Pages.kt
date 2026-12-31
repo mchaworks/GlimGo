@@ -26,7 +26,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val indo = Locale("id", "ID")
-private fun at(t: Trip) = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault())
+fun at(t: Trip) = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault())
 
 /** Kartu besar di atas halaman: satu angka utama. */
 @Composable fun Banner(label: String, value: String, note: String, icon: ImageVector, color: Color, compact: Boolean = false) =
@@ -143,9 +143,8 @@ private fun at(t: Trip) = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefau
     val perMonth = months.map { m -> trips.filter { YearMonth.from(at(it)) == m }.sumOf { it.km } }
     val peak = perMonth.max().coerceAtLeast(1.0)
     fun time(ms: Long?) = ms?.let { "${mmss(it)} /km" } ?: "--"
-    val runs = if (s.runs > 0) listOf("Lari" to listOf("${s.runs} lari · %.1f km".format(s.runKm),
-        "Pace rata-rata ${time(s.runPaceMs.takeIf { it > 0 })}", "Rolling 1 km terbaik ${time(s.rolling)}")) else emptyList()
-    val cards = runs + sections(shown, vehicles)
+    val cards = remember(shown, vehicles) { categories(shown, vehicles) }
+    val pages = 1 + cards.size + if (shown.isNotEmpty()) 1 else 0
     FixedPage("Statistik", "Perkembanganmu") {
         Segments(listOf("7 hari", "30 hari", "Semua"), listOf(7, 30, 0).indexOf(days)) { days = listOf(7, 30, 0)[it] }
         Banner("Jarak", "%.1f km".format(s.km), "${s.count} aktivitas · ${activeDays(shown)} hari aktif", Icons.Rounded.Insights, MaterialTheme.colorScheme.primaryContainer, compact = true)
@@ -154,34 +153,29 @@ private fun at(t: Trip) = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefau
             Triple(Icons.Rounded.Speed, shown.maxOfOrNull { it.top }?.takeIf { it > 0 }?.let { "$it km/jam" } ?: "--", "Kecepatan puncak"),
             Triple(Icons.Rounded.Bolt, time(s.fastest), "KM tercepat (lari)")), compact = true)
         // sisa layar: grafik dan rincian, digeser ke samping
-        val pager = rememberPagerState { cards.size + 1 }
+        val pager = rememberPagerState { pages }
         HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), pageSpacing = 8.dp) { page ->
             Surface(Modifier.fillMaxSize(), shape = PanelShape,
                 color = if (page == 0) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.secondaryContainer) {
-                Column(Modifier.padding(20.dp)) {
-                    if (page == 0) {
-                        Text("6 bulan terakhir (km)", style = MaterialTheme.typography.titleMedium)
-                        Row(Modifier.fillMaxWidth().weight(1f).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            months.forEachIndexed { i, m ->
-                                Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("%.0f".format(perMonth[i]), style = MaterialTheme.typography.labelSmall)
-                                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-                                        Box(Modifier.fillMaxWidth().fillMaxHeight((.1 + .9 * perMonth[i] / peak).toFloat()).clip(CircleShape)
-                                            .background(if (i == 5) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
-                                    }
-                                    Text(m.format(DateTimeFormatter.ofPattern("MMM", indo)), style = MaterialTheme.typography.labelMedium)
+                if (page == 0) Column(Modifier.padding(20.dp)) {
+                    Text("6 bulan terakhir (km)", style = MaterialTheme.typography.titleMedium)
+                    Row(Modifier.fillMaxWidth().weight(1f).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        months.forEachIndexed { i, m ->
+                            Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("%.0f".format(perMonth[i]), style = MaterialTheme.typography.labelSmall)
+                                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                                    Box(Modifier.fillMaxWidth().fillMaxHeight((.1 + .9 * perMonth[i] / peak).toFloat()).clip(CircleShape)
+                                        .background(if (i == 5) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
                                 }
+                                Text(m.format(DateTimeFormatter.ofPattern("MMM", indo)), style = MaterialTheme.typography.labelMedium)
                             }
                         }
-                    } else cards.getOrNull(page - 1)?.let { (name, lines) ->
-                        Text(name, style = MaterialTheme.typography.titleMedium)
-                        lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     }
-                }
+                } else cards.getOrNull(page - 1)?.let { CategoryCard(it) } ?: SpreadCard(shown, vehicles)
             }
         }
-        if (cards.isNotEmpty()) Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            repeat(cards.size + 1) { i ->
+        if (pages > 1) Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            repeat(pages) { i ->
                 Box(Modifier.size(if (pager.currentPage == i) 16.dp else 6.dp, 6.dp).clip(CircleShape)
                     .background(if (pager.currentPage == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
             }

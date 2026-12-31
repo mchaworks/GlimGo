@@ -1,5 +1,5 @@
-Tampilan pembaruan baru dengan animasi
-Unduhan pembaruan bisa dibatalkan
-Versi lama, versi baru, dan ukuran file kelihatan
-Catatan perubahan tampil per poin
-Pesan gagal cek dan gagal unduh sekarang dibedakan
+Popup otomatis kalau ada versi baru
+Popup "Yang baru" muncul sehabis update
+Statistik: grafik jarak per hari untuk tiap jenis aktivitas
+Statistik: sebaran aktivitas jadi grafik donat
+Statistik: perkiraan BBM untuk motor dan mobil

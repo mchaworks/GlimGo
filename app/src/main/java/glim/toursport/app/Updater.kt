@@ -42,6 +42,8 @@ private class Release(val tag: String, val notes: String, val apk: String, val s
 private enum class Phase { Check, Latest, Found, Load, Ready, Fail }
 
 private fun mb(bytes: Float) = "%.1f".format(bytes / 1048576f)
+private fun notes(text: String) = text.lines().map { it.trim().trimStart('-', '*', '•', '#', ' ') }.filter { it.isNotBlank() }
+private fun repo(c: Context) = c.packageManager.getApplicationInfo(c.packageName, PackageManager.GET_META_DATA).metaData?.getString("repo").orEmpty()
 private fun number(v: String) = v.removePrefix("v").split(".").let { p -> (0..2).fold(0) { n, i -> n * 100 + (p.getOrNull(i)?.toIntOrNull() ?: 0) } }
 private fun connect(url: String) = (URL(url).openConnection() as HttpURLConnection).apply { connectTimeout = 15000; readTimeout = 30000; setRequestProperty("User-Agent", "GlimGo") }
 
@@ -58,11 +60,71 @@ private fun latest(repo: String): Release? {
 @Composable private fun VersionChip(text: String, color: androidx.compose.ui.graphics.Color) =
     Surface(shape = CircleShape, color = color) { Text(text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge) }
 
-@Composable fun UpdateSheet(version: String, close: () -> Unit) {
+@Composable private fun NotesCard(lines: List<String>, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth().heightIn(max = 220.dp).clip(PanelShape).background(scheme.surfaceContainerLowest)
+        .verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Yang baru", style = MaterialTheme.typography.labelLargeEmphasized, color = scheme.primary)
+        lines.ifEmpty { listOf("Tidak ada catatan rilis.") }.forEachIndexed { n, line ->
+            Row(Modifier.appear(2 + n.coerceAtMost(4)), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.padding(top = 5.dp).size(10.dp).clip(RoundedCornerShape(4.dp)).background(scheme.primary))
+                Text(line)
+            }
+        }
+    }
+}
+
+/** Catatan versi ini, hanya kalau app baru saja diperbarui. */
+private fun whatsNew(c: Context, prefs: SharedPreferences, version: String): List<String> {
+    val info = c.packageManager.getPackageInfo(c.packageName, 0)
+    val seen = prefs.getString("seen", null)
+    val updated = if (seen == null) info.lastUpdateTime > info.firstInstallTime else seen != version
+    val lines = if (updated) runCatching { notes(c.assets.open("changelogs.txt").bufferedReader().use { it.readText() }) }.getOrDefault(emptyList()) else emptyList()
+    if (lines.isEmpty()) prefs.edit().putString("seen", version).apply()
+    return lines
+}
+
+@Composable private fun NewsSheet(version: String, lines: List<String>, close: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = close, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Box(Modifier.appear(0)) { FunShape(96.dp) { Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) } }
+            Column(Modifier.appear(1), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Sudah diperbarui", style = MaterialTheme.typography.headlineSmallEmphasized)
+                Text("GlimGo v$version", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            NotesCard(lines)
+            Button(onClick = { scope.launch { sheet.hide() }.invokeOnCompletion { close() } }, shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.appear(3).fillMaxWidth().height(60.dp)) { Text("Oke, mengerti") }
+        }
+    }
+}
+
+/** Dipasang di Beranda: "Yang baru" sekali sehabis update, lalu tawaran sekali untuk tiap versi yang lebih baru. */
+@Composable fun UpdatePopups(prefs: SharedPreferences, busy: Boolean) {
+    val c = LocalContext.current
+    val version = remember { c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "?" }
+    var news by remember { mutableStateOf(whatsNew(c, prefs, version)) }
+    var offer by remember { mutableStateOf<Release?>(null) }
+    LaunchedEffect(Unit) {
+        // diam saja kalau tidak ada internet
+        val r = runCatching { withContext(Dispatchers.IO) { latest(repo(c)) } }.getOrNull() ?: return@LaunchedEffect
+        if (number(r.tag) > number(version) && prefs.getString("offered", "") != r.tag) offer = r
+    }
+    if (busy) return
+    if (news.isNotEmpty()) NewsSheet(version, news) { prefs.edit().putString("seen", version).apply(); news = emptyList() }
+    else offer?.let { r -> UpdateBody(version, r) { prefs.edit().putString("offered", r.tag).apply(); offer = null } }
+}
+
+@Composable fun UpdateSheet(version: String, close: () -> Unit) = UpdateBody(version, null, close)
+
+@Composable private fun UpdateBody(version: String, known: Release?, close: () -> Unit) {
     val c = LocalContext.current
     val scope = rememberCoroutineScope()
-    var step by remember { mutableStateOf(Phase.Check) }
-    var found by remember { mutableStateOf<Release?>(null) }
+    var step by remember { mutableStateOf(if (known == null) Phase.Check else Phase.Found) }
+    var found by remember { mutableStateOf(known) }
     var progress by remember { mutableFloatStateOf(0f) }
     var job by remember { mutableStateOf<Job?>(null) }
     var downloadFailed by remember { mutableStateOf(false) }
@@ -71,8 +133,7 @@ private fun latest(repo: String): Release? {
         job?.cancel()
         job = scope.launch {
             step = Phase.Check; downloadFailed = false
-            val repo = c.packageManager.getApplicationInfo(c.packageName, PackageManager.GET_META_DATA).metaData?.getString("repo").orEmpty()
-            runCatching { withContext(Dispatchers.IO) { latest(repo) } }
+            runCatching { withContext(Dispatchers.IO) { latest(repo(c)) } }
                 .onSuccess { found = it; step = if (it != null && number(it.tag) > number(version)) Phase.Found else Phase.Latest }
                 .onFailure { if (isActive) step = Phase.Fail }
         }
@@ -109,7 +170,7 @@ private fun latest(repo: String): Release? {
         val uri = FileProvider.getUriForFile(c, "${c.packageName}.files", file)
         c.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
-    LaunchedEffect(Unit) { check() }
+    LaunchedEffect(Unit) { if (known == null) check() }
 
     val scheme = MaterialTheme.colorScheme
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -169,17 +230,7 @@ private fun latest(repo: String): Release? {
                             Icon(Icons.AutoMirrored.Rounded.ArrowForward, "ke", Modifier.graphicsLayer { translationX = (bob * 4f - 2f).dp.toPx() }, tint = scheme.primary)
                             VersionChip(found?.tag.orEmpty(), scheme.primaryContainer)
                         }
-                    if (s == Phase.Found) Column(Modifier.appear(1).fillMaxWidth().heightIn(max = 200.dp).clip(PanelShape).background(scheme.surfaceContainerLowest)
-                        .verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Text("Yang baru", style = MaterialTheme.typography.labelLargeEmphasized, color = scheme.primary)
-                        val lines = found?.notes.orEmpty().lines().map { it.trim().trimStart('-', '*', '•', '#', ' ') }.filter { it.isNotBlank() }
-                        lines.ifEmpty { listOf("Tidak ada catatan rilis.") }.forEachIndexed { n, line ->
-                            Row(Modifier.appear(2 + n.coerceAtMost(4)), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Box(Modifier.padding(top = 5.dp).size(10.dp).clip(RoundedCornerShape(4.dp)).background(scheme.primary))
-                                Text(line)
-                            }
-                        }
-                    }
+                    if (s == Phase.Found) NotesCard(notes(found?.notes.orEmpty()), Modifier.appear(1))
                     if (s == Phase.Load) Surface(Modifier.appear(1).fillMaxWidth(), shape = PanelShape, color = scheme.surfaceContainerLowest) {
                         val smooth by animateFloatAsState(progress, tween(300, easing = FastOutSlowInEasing), label = "progress")
                         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
